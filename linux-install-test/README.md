@@ -12,10 +12,12 @@ network, on Debian for the DEB and on Fedora for the RPM:
   with the name of its removal marker that was there before.
 - **beside** (with `beside-artifacts-dir`): two packages installed together both
   run; with the first removed the second still does.
-- **upgrade** with `dpkg -i`, `apt-get install ./file` and `rpm -U`: over an
-  older package of the same name whose files are under `/nix/store` and open to
-  everyone (version 1.0 where the new one has an epoch); then, with
-  `later-artifacts-dir`, over that with the later build.
+- **upgrade** with `dpkg -i`, `apt-get install ./file` and `rpm -U`: over a
+  package made for the run, with its files under `/nix/store`, named by `earlier-name` (default: `executable-name`) and
+  versioned by `earlier-version` (default: `1.0`). The package has to have that
+  name and to sort above that version, and after the upgrade nothing is left
+  under `/nix`. Then, with `later-artifacts-dir`, over that with the later
+  build.
 - **beside Nix**: on a container with a Nix store, install, run and remove
   leave Nix's files as they were and its store verifying.
 - **beside Nix with the earlier package**: the new one does not install, prints
@@ -44,6 +46,8 @@ The runner needs Docker (GitHub's hosted Ubuntu runners have it):
     commands: my-tool,my-helper               # default: executable-name
     smoke-args: --version                     # default: none
     usage-grep: "my-tool 1.2.3"
+    earlier-name: my-tool                     # the published package's name
+    earlier-version: "1.0"                    # and its version
 ```
 
 `expect-files` lists absolute paths that must exist after the DEB and the RPM

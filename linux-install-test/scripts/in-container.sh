@@ -4,8 +4,8 @@
 # usage: in-container.sh deb|rpm CASE [TOOL]
 #
 # /work holds pkg/ (the package), and as the case needs them beside/ (another
-# package), earlier/ (an older one of the same name, its files under /nix/store
-# and open to everyone), later/ (a newer one). The environment holds COMMANDS,
+# package), earlier/ (the one the package is an upgrade of, its files under
+# /nix/store), later/ (a newer one). The environment holds COMMANDS,
 # BESIDE_COMMANDS, BESIDE_USAGE_GREP, COMMANDS_ARGS, USAGE_GREP and
 # EXPECT_FILES.
 #
@@ -16,7 +16,8 @@
 #                     a marker folder it did not make.
 #   beside            two packages installed together both run; with the first
 #                     removed the second still does.
-#   upgrade TOOL      over the earlier package, with dpkg, apt or rpm: as fresh,
+#   upgrade TOOL      over the earlier package, whose name it has and whose
+#                     version it sorts above, with dpkg, apt or rpm: as fresh,
 #                     and nothing is left under /nix; then over that with the
 #                     later package, the same way.
 #   beside-nix        with a real Nix store: installs, runs, is removed; Nix's
@@ -288,12 +289,23 @@ as_fresh() {
 }
 
 case_upgrade() {
-  local package name later
+  local package earlier name later
   package=$(package_in /work/pkg)
+  earlier=$(package_in /work/earlier)
   name=$(name_of "$package")
+  [ "$name" = "$(name_of "$earlier")" ] || {
+    fail "the package is called $name, the one it is an upgrade of $(name_of "$earlier")"
+    return 0
+  }
+  # rpm -U refuses an older version itself; dpkg -i would take it
+  [ "$format" != deb ] ||
+    dpkg --compare-versions "$(dpkg-deb -f "$package" Version)" gt "$(dpkg-deb -f "$earlier" Version)" || {
+    fail "version $(dpkg-deb -f "$package" Version) does not sort above $(dpkg-deb -f "$earlier" Version)"
+    return 0
+  }
   controls
   snapshot /tmp/before
-  install_or_fail "$(package_in /work/earlier)" "$tool" || return 0
+  install_or_fail "$earlier" "$tool" || return 0
   [ -n "$(writable_under_nix)" ] ||
     fail "setup: the earlier package gives the write trial nothing to find"
   install_or_fail "$package" "$tool" || return 0
@@ -389,7 +401,7 @@ case_beside_nix_earlier() {
   echo outside >/tmp/own/outside
   chown 65534:65534 /tmp/own/outside
   chmod 666 /tmp/own/outside
-  folder=$(dirname "$(find /nix/store -maxdepth 3 -type f -path '*-earlier-*' | sed -n 1p)")
+  folder=$(echo /nix/store/*-earlier-"$name"/trial)
   as_ordinary ln -s /tmp/own/outside "$folder/planted" ||
     fail "setup: the ordinary user could not plant a link in $folder"
   snapshot /tmp/with-earlier

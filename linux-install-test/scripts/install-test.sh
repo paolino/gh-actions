@@ -27,6 +27,8 @@ ubuntu="${INPUT_UBUNTU_IMAGE:-ubuntu:24.04}"
 fedora="${INPUT_FEDORA_IMAGE:-fedora:41}"
 nix_cases="${INPUT_NIX_CASES:-true}"
 artifacts="${INPUT_ARTIFACTS:-appimage,deb,rpm}"
+earlier_name="${INPUT_EARLIER_NAME:-$exe}"
+earlier_version="${INPUT_EARLIER_VERSION:-1.0}"
 IFS=',' read -ra wanted <<<"$artifacts"
 IFS=',' read -ra wanted_commands <<<"$commands"
 
@@ -75,44 +77,47 @@ with_packagers() {
     nixpkgs#fpm nixpkgs#rpm nixpkgs#binutils nixpkgs#dpkg --command "$@"
 }
 
-# earlier FORMAT PACKAGE DIR: an older package of the same name, of version 1.0
-# where the new one has an epoch and 0 otherwise, its files under /nix/store and
-# open to everyone, holding one store path that Nix has too
+# earlier FORMAT DIR: the package the candidate is an upgrade of, its name and
+# version as given and never read from the candidate, its files under
+# /nix/store. It is made so that each trial has something to act on: a file
+# that differs from the one Nix has under the same path, and a folder and a
+# file an ordinary user may write.
 earlier() {
-  local format=$1 package=$2 out=$3 name epoch version own root command
+  local format=$1 out=$2 name=$earlier_name root own command sample
   local -a options
+  root=$out/root
+  own=/nix/store/00000000000000000000000000000000-earlier-$name
   case $format in
-    deb)
-      name=$(with_packagers dpkg-deb -f "$package" Package)
-      epoch=$(with_packagers dpkg-deb -f "$package" Version | grep -c : || true)
-      options=(--deb-no-default-config-files)
-      ;;
+    deb) options=(--deb-no-default-config-files) ;;
     rpm)
-      name=$(with_packagers rpm -qp --nosignature --qf '%{NAME}' "$package")
-      epoch=$(with_packagers rpm -qp --nosignature --qf '%{EPOCH}' "$package" |
-        grep -vc none || true)
       # folders of the system stay the system's: rpm would rewrite the mode of
-      # one that is there
-      options=(--rpm-auto-add-directories --rpm-defattrdir 777
+      # one that is there. fpm records folders as 755, so the trial folder's
+      # mode is given here
+      options=(--rpm-auto-add-directories
+        --rpm-attr "777,root,root:$own/trial"
         --rpm-auto-add-exclude-directories /bin
         --rpm-auto-add-exclude-directories /nix
         --rpm-auto-add-exclude-directories /nix/store)
       ;;
   esac
-  [ "$epoch" = 0 ] && version=0 || version=1.0
-  root=$out/root
-  own=/nix/store/00000000000000000000000000000000-earlier-$name
-  mkdir -p "$root/nix/store" "$root$own/bin"
+  mkdir -p "$root/nix/store" "$root$own/bin" "$root$own/trial"
   cp -R --preserve=mode "$shared" "$root/nix/store/"
+  # the store's folders are read-only, and fpm has to write into its copy
+  chmod -R u+w "$root"
+  sample=$(find "$root/nix/store/${shared##*/}" -type f | sort | sed -n 1p)
+  echo changed >>"$sample"
+  : >"$root$own/trial/file"
+  chmod 777 "$root$own/trial"
+  chmod 666 "$root$own/trial/file"
   # its command links are in /bin, which is /usr/bin where /usr is merged: an
   # upgrade must not take the new links away with the old ones
   mkdir -p "$root/bin"
   for command in "${wanted_commands[@]}"; do
     printf '#!/bin/sh\necho earlier\n' >"$root$own/bin/$command"
+    chmod 755 "$root$own/bin/$command"
     ln -s "$own/bin/$command" "$root/bin/$command"
   done
-  chmod -R a+rwx "$root"
-  with_packagers fpm -s dir -t "$format" -n "$name" -v "$version" -C "$root" \
+  with_packagers fpm -s dir -t "$format" -n "$name" -v "$earlier_version" -C "$root" \
     --workdir "$out" -p "$out/" "${options[@]}" nix bin >"$out/fpm.log" 2>&1 ||
     fail "setup: no earlier package: $(tail -n 3 "$out/fpm.log" | tr '\n' ' ')"
 }
@@ -200,7 +205,7 @@ if [ "$nix_cases" = true ] && [ "${#packages[@]}" -gt 0 ]; then
   prepare_nix
   for format in "${packages[@]}"; do
     mkdir -p "$work/earlier-$format"
-    earlier "$format" "$dir/$base.$format" "$work/earlier-$format"
+    earlier "$format" "$work/earlier-$format"
   done
 elif [ "${#packages[@]}" -gt 0 ]; then
   echo "linux-install-test: nix-cases is $nix_cases: the upgrade cases and the cases beside Nix did not run"

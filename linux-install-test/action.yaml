@@ -75,6 +75,14 @@ inputs:
     description: "Artifact version of the later build"
     required: false
     default: ""
+  earlier-name:
+    description: "Name of the DEB and RPM the packages are an upgrade of; defaults to executable-name"
+    required: false
+    default: ""
+  earlier-version:
+    description: "Version of that earlier package, which the packages have to sort above"
+    required: false
+    default: "1.0"
   nix-cases:
     description: "Run the upgrade from an earlier package and the cases beside Nix; they need nix on the runner"
     required: false
@@ -106,4 +114,6 @@ runs:
         INPUT_LATER_ARTIFACTS_DIR: ${{ inputs.later-artifacts-dir }}
         INPUT_LATER_ARTIFACT_VERSION: ${{ inputs.later-artifact-version }}
         INPUT_NIX_CASES: ${{ inputs.nix-cases }}
+        INPUT_EARLIER_NAME: ${{ inputs.earlier-name }}
+        INPUT_EARLIER_VERSION: ${{ inputs.earlier-version }}
       run: bash "${{ github.action_path }}/scripts/install-test.sh"

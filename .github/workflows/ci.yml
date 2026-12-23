@@ -209,3 +209,28 @@ jobs:
           nix-cases: "false"
       - name: The refusal happened
         run: test "${{ steps.missing-file.outcome }}" = failure
+      # an upgrade test that only ever passes says nothing
+      - name: A package that does not sort above the earlier one is refused
+        id: not-above
+        continue-on-error: true
+        uses: ./linux-install-test
+        with:
+          artifacts-dir: single
+          artifact-version: 2.12.1
+          executable-name: hello
+          artifacts: deb,rpm
+          earlier-version: "3.0"
+      - name: The refusal happened
+        run: test "${{ steps.not-above.outcome }}" = failure
+      - name: A package with another name than the earlier one is refused
+        id: renamed
+        continue-on-error: true
+        uses: ./linux-install-test
+        with:
+          artifacts-dir: single
+          artifact-version: 2.12.1
+          executable-name: hello
+          artifacts: deb,rpm
+          earlier-name: hello-before
+      - name: The refusal happened
+        run: test "${{ steps.renamed.outcome }}" = failure
