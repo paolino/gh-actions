@@ -17,7 +17,9 @@ refuses the build. Every address that named something in the package before
 the move has to name it after.
 
 Compressed files are unpacked, rewritten and packed again. Archives (zip,
-jar) are read and never rewritten: a store path in one refuses the build.
+jar) are read and never rewritten: a store path in one refuses the build,
+and so does an archive that begins with compressed data, which is not looked
+into.
 """
 
 import argparse
@@ -30,7 +32,6 @@ import re
 import subprocess
 import sys
 import zipfile
-import zlib
 
 LONGEST = 25  # 12 characters of hash stay: 60 bits
 
@@ -41,6 +42,7 @@ ADDRESS = re.compile(rb"""[^\x00-\x20"'`:;,=()<>|&{}\[\]$*?\\]+""")
 URL = re.compile(rb"""([A-Za-z][A-Za-z0-9+.-]*)://[^\x00-\x20"'<>]*\Z""")
 NAME_BEFORE = re.compile(rb"(/?)([" + NAME + rb"]+)\Z")
 NAME_AFTER = re.compile(rb"/([" + NAME + rb"]+)")
+SKIPPABLE = re.compile(rb"[\x50-\x5f]\x2a\x4d\x18")  # a zstd frame of no data
 
 
 def zstd(*args):
@@ -68,6 +70,16 @@ class Unreadable(Exception):
     """An archive holds an entry that cannot be read back."""
 
 
+class Hidden(Exception):
+    """An archive begins with compressed data."""
+
+
+def compressed(data):
+    """Whether data begins as a compressed stream does."""
+    magics = tuple(magic for magic, _, _ in PACKED)
+    return data.startswith(magics) or bool(SKIPPABLE.match(data))
+
+
 def unpacked(data):
     """(unpack result, pack) when data is a compressed stream, else None."""
     for magic, unpack, pack in PACKED:
@@ -89,32 +101,6 @@ def archive(data):
         return None
 
 
-def leading(data):
-    """What the compressed streams data begins with hold, whatever follows
-    them, else None."""
-    if data.startswith(b"\x28\xb5\x2f\xfd"):  # zstd says so and goes on
-        run = subprocess.run(
-            ["zstd", "-q", "-c", "-d"], input=data, capture_output=True
-        )
-        return run.stdout or None
-    for magic, decompressor in (
-        (b"\x1f\x8b", lambda: zlib.decompressobj(16 + zlib.MAX_WBITS)),
-        (b"\xfd7zXZ\x00", lzma.LZMADecompressor),
-        (b"BZh", bz2.BZ2Decompressor),
-    ):
-        if data.startswith(magic):
-            held = b""
-            try:
-                while data.startswith(magic):
-                    stream = decompressor()
-                    held += stream.decompress(data)
-                    data = stream.unused_data
-            except Exception:  # not a stream from here on
-                pass
-            return held or None
-    return None
-
-
 def innermost(data):
     """data with every compression around it taken off, down to an archive."""
     inner = None if archive(data) is not None else unpacked(data)
@@ -124,15 +110,14 @@ def innermost(data):
 def layers(data):
     """Every content data holds: itself or what it unpacks to, and each archive
     entry. An archive is looked for before anything is unpacked, wherever its
-    first header sits; what is compressed in front of it is read too."""
+    first header sits; one that begins with compressed data is refused."""
     data = innermost(data)
     yield data
     opened = archive(data)
     if opened is None:
         return
-    first = leading(data)
-    if first:
-        yield from layers(first)
+    if compressed(data):
+        raise Hidden
     with opened:
         for entry in opened.infolist():
             try:
@@ -367,7 +352,7 @@ class Relocation:
                     if not self.store_path.match(x, m.start())
                     and self.where(x, m.start()) not in ("elsewhere", "url")
                 )
-            except Unreadable:
+            except (Unreadable, Hidden):
                 count = 0  # refused by the check below
             if count:
                 alone.append((path, count))
@@ -444,6 +429,14 @@ class Relocation:
                 try:
                     with open(path, "rb") as file:
                         contents = list(layers(file.read()))
+                except Hidden:
+                    self.refusals.append(
+                        f"{self.shown(path)} holds a ZIP that begins with "
+                        "compressed data, which is not looked into: name this "
+                        "file to the maintainers of the packaging; nothing is "
+                        "built"
+                    )
+                    continue
                 except Unreadable as error:
                     self.refusals.append(
                         f"an archive in {self.shown(path)} cannot be read: "

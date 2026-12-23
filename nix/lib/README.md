@@ -77,10 +77,12 @@ The build refuses: a store path left in any file, compressed and archive files
 included, among them one that goes on from a path nothing accounts for; two
 store paths that become one name; an address, rewritten path or link that
 named something in the package and no longer does; an archive that does not
-read back. It lists, and lets pass, the files that name `/nix/store` with no
-hash after it (in its log and in `<package name>.store-named-alone` of
-`closurePackages`). Archives (zip, jar, wherever their first header sits) are
-read and never rewritten.
+read back, or that begins with compressed data. It lists, and lets pass, the
+files that name `/nix/store` with no hash after it (in its log and in
+`<package name>.store-named-alone` of `closurePackages`). Archives (zip, jar, wherever their first header sits) are
+read and never rewritten. A file read as a ZIP that begins with compressed data
+(gzip, xz, bzip2, zstd) is refused whatever it holds, because what it begins
+with is not looked into: name the file to the maintainers of this packaging.
 
 Known limit: a gzip whose contents carry a checksum of themselves no longer
 matches it once a path inside was rewritten.

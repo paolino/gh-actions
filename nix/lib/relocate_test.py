@@ -398,32 +398,36 @@ class Archives(Case):
         "zstd": zstd,
     }
 
-    def test_a_store_path_around_one_behind_a_compressed_beginning(self):
-        address = f"{STORE}/{A}/bin/sh".encode()
-        for how, pack in self.COMPRESSORS.items():
-            for where, data in (
-                ("in the beginning", pack(address) + zipped(b"ok")),
-                ("in the archive", pack(b"plain") + zipped(address)),
-            ):
-                for name in ("tx-view", "cwt"):
-                    with self.subTest(how=how, where=where, name=name):
-                        c = self.closure(name)
-                        c.put(f"{B}/app", data)
-                        run = self.refused(c, "a store path is left")
-                        self.assertIn("app", run.stderr)
+    def refused_for_its_beginning(self, data):
+        c = self.closure("tx-view")
+        c.put(f"{B}/share/settings.bin", data)
+        run = self.refused(c, "begins with compressed data")
+        self.assertIn(f"{B[:30]}", run.stderr)
+        self.assertIn("share/settings.bin", run.stderr)
+        self.assertIn("maintainers of the packaging", run.stderr)
 
-    def test_one_behind_a_compressed_beginning_is_left_as_it_was(self):
-        for how, pack in self.COMPRESSORS.items():
-            for name in ("tx-view", "cwt"):
-                with self.subTest(how=how, name=name):
-                    c = self.closure(name)
-                    data = pack(b"nothing here") + zipped(b"ok")
-                    c.put(f"{B}/app", data)
-                    self.accepted(c)
-                    [after] = c.opt.glob("*/app")
-                    self.assertEqual(after.read_bytes(), data)
-                    with zipfile.ZipFile(after) as z:
-                        self.assertEqual(z.read("entry.txt"), b"ok")
+    def test_one_that_begins_with_compressed_data_is_refused(self):
+        # harmless inside and out: the beginning is not looked into
+        skippable = b"\x50\x2a\x4d\x18\x04\x00\x00\x00note"
+        beginnings = {how: pack(b"plain") for how, pack in self.COMPRESSORS.items()}
+        beginnings["zstd after a skippable frame"] = skippable + zstd(b"plain")
+        for how, beginning in beginnings.items():
+            with self.subTest(how=how):
+                self.refused_for_its_beginning(beginning + zipped(b"ok"))
+
+    def test_padding_between_two_streams_hides_nothing(self):
+        first = lzma.compress(b"# settings\n").ljust(512, b"\0")
+        second = lzma.compress(f"shell={STORE}/{A}/bin/sh\n".encode())
+        self.refused_for_its_beginning(first + second + zipped(b"metadata"))
+
+    def test_the_same_inside_a_compressed_file_or_an_archive(self):
+        inner = gzip.compress(b"plain") + zipped(b"ok")
+        for how, data in (
+            ("in a compressed file", lzma.compress(inner)),
+            ("in an archive", zipped(inner)),
+        ):
+            with self.subTest(how=how):
+                self.refused_for_its_beginning(data)
 
     def test_one_that_does_not_pass_its_checksums_is_refused(self):
         c = self.closure("tx-view")
