@@ -69,8 +69,9 @@ stay: 17 for a name of 20, 12 (60 bits) for one of 25. A longer name is
 refused. Each package has its own folder, so two packages share no file.
 
 An address is rewritten where it begins a path of its own. One that goes on
-from a longer path or from a URL is left as it is when the URL, or a folder of
-the package laid out like the store, says what it is.
+from a longer path or from a URL is left as it is when a folder of the package
+laid out like the store says what it is, or when a URL stands before it and its
+hash is not one of the closure; else the build refuses it.
 
 The build refuses: a store path left in any file, compressed and archive files
 included, among them one that goes on from a path nothing accounts for; two

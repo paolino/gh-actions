@@ -302,7 +302,7 @@ class Addresses(Case):
                 c, inner = self.inside(name)
                 text = (
                     f"https://example.org/nix/storefront\n"
-                    f"https://example.org/nix/store/{A}/config\n"
+                    f"https://example.org/nix/store/{ABSENT}-other/config\n"
                     f"/nix/storefront\n"
                     f"{inner}\n"
                 ).encode()
@@ -311,6 +311,18 @@ class Addresses(Case):
                 self.assertEqual(
                     (self.moved(c, name) / "notes").read_bytes(), text
                 )
+
+    def test_a_path_of_the_closure_after_a_url_is_not_skipped(self):
+        assignments = f"url=https://example.org;config={STORE}/{A}/bin/sh\n"
+        of_the_url = f"https://example.org/nix/store/{A}/config\n"
+        for name in self.NAMES:
+            for text in (assignments, of_the_url):
+                for data in (text.encode(), gzip.compress(text.encode())):
+                    with self.subTest(name=name, text=text, size=len(data)):
+                        c = self.closure(name)
+                        c.put(f"{B}/conf", data)
+                        run = self.refused(c, "a store path is left")
+                        self.assertIn("conf", run.stderr)
 
     def test_addresses_however_they_are_introduced(self):
         for before in (

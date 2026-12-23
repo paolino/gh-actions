@@ -11,9 +11,10 @@ moves:
   /opt/<name>/<first 37 - length characters of the hash>.
 
 A store path that goes on from a longer path or from a URL is not an address
-of its own: it is left as it is when the URL or a folder of the package says
-so, and refuses the build when nothing does. Every address that named
-something in the package before the move has to name it after.
+of its own. It is left as it is when a folder of the package says what it is,
+or when a URL stands before it and its hash is not one of the closure; else it
+refuses the build. Every address that named something in the package before
+the move has to name it after.
 
 Compressed files are unpacked, rewritten and packed again. Archives (zip,
 jar) are read and never rewritten: a store path in one refuses the build.
@@ -164,12 +165,13 @@ class Relocation:
 
     def where(self, data, start):
         """'address' when the store's path at start begins a path of its own,
-        'elsewhere' when it is part of a URL or of a path that names a folder
-        the package holds, 'unsure' when it goes on from another path."""
+        'url' when a URL stands before it, 'elsewhere' when it is part of a path
+        that names a folder the package holds, 'unsure' when it goes on from
+        another path."""
         before = data[max(0, start - 256) : start]
         url = URL.search(before)
         if url and not url.group(1).lower().endswith(b"file"):
-            return "elsewhere"
+            return "url"
         part = NAME_BEFORE.search(before)
         if part:
             after = NAME_AFTER.match(data, start + len(self.store))
@@ -178,6 +180,13 @@ class Relocation:
             if part.group(1) and part.group(2) not in (b".", b".."):
                 return "unsure"
         return "address"
+
+    def left_alone(self, data, match):
+        """Whether the store path that match found in data may stay."""
+        where = self.where(data, match.start())
+        if where == "url":
+            return match.group(0)[-32:] not in self.hashes
+        return where == "elsewhere"
 
     def lookup(self, at, parts, prefix):
         """Whether parts, walked from the staged folder at, name something in
@@ -324,7 +333,7 @@ class Relocation:
                     for x in layers(data)
                     for m in self.named.finditer(x)
                     if not self.store_path.match(x, m.start())
-                    and self.where(x, m.start()) != "elsewhere"
+                    and self.where(x, m.start()) not in ("elsewhere", "url")
                 )
             except Unreadable:
                 count = 0  # refused by the check below
@@ -416,7 +425,7 @@ class Relocation:
                     (
                         m
                         for m in self.store_path.finditer(data)
-                        if self.where(data, m.start()) != "elsewhere"
+                        if not self.left_alone(data, m)
                     ),
                     None,
                 )
