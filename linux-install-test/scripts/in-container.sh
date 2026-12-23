@@ -394,7 +394,9 @@ case_beside_nix_earlier() {
     fail "the refusal does not say why: $(tail -n 8 /tmp/refusal.log | tr '\n' ' ')"
   [ "$(installed_record "$name")" = "$record" ] ||
     fail "the stopped installation changed the installed package"
-  grep -E '^ *sudo ' /tmp/refusal.log >/tmp/remedy || true
+  # apt runs dpkg on a terminal of its own, which ends each line it prints with
+  # a carriage return; a person copying the lines does not get it
+  grep -E '^ *sudo ' /tmp/refusal.log | tr -d '\r' >/tmp/remedy || true
   [ -s /tmp/remedy ] || fail "the refusal prints no command"
   bash -eu /tmp/remedy >/tmp/remedy.log 2>&1 ||
     fail "a printed command failed: $(tail -n 5 /tmp/remedy.log | tr '\n' ' ')"
