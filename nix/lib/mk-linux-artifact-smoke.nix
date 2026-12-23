@@ -121,7 +121,7 @@ pkgs.writeShellApplication {
           return
         fi
       done
-      find "$root" -name "$command" -type f -executable | head -1
+      find "$root" -name "$command" -type f -executable | sed -n 1p
     }
 
     smoke_cli() {
@@ -186,7 +186,7 @@ pkgs.writeShellApplication {
       dir="$workdir/musl"
       mkdir -p "$dir"
       tar -C "$dir" -xzf "$tarball"
-      smoke_cli "$(find "$dir" -name "$executable_name" -type f -executable | head -1)"
+      smoke_cli "$(find "$dir" -name "$executable_name" -type f -executable | sed -n 1p)"
     }
 
     reject_duplicate_appimage() {

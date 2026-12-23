@@ -366,7 +366,7 @@ case_beside_nix_earlier() {
   shared=$(cat /work/shared)
   start_nix
   controls
-  sample=$(find "$shared" -type f | sort | head -n 1)
+  sample=$(find "$shared" -type f | sort | sed -n 1p)
   was=$(stat -c '%a %i' "$sample")
   snapshot /tmp/before
   install_or_fail "$(package_in /work/earlier)" || return 0
@@ -380,7 +380,7 @@ case_beside_nix_earlier() {
   echo outside >/tmp/own/outside
   chown 65534:65534 /tmp/own/outside
   chmod 666 /tmp/own/outside
-  folder=$(dirname "$(find /nix/store -maxdepth 3 -type f -path '*-earlier-*' | head -n 1)")
+  folder=$(dirname "$(find /nix/store -maxdepth 3 -type f -path '*-earlier-*' | sed -n 1p)")
   as_ordinary ln -s /tmp/own/outside "$folder/planted" ||
     fail "setup: the ordinary user could not plant a link in $folder"
   snapshot /tmp/with-earlier
@@ -411,7 +411,7 @@ case_beside_nix_earlier() {
   report /tmp/bad "the printed commands deleted files"
   # dpkg says "... ok installed", rpm the full name; a package that is gone is
   # "not-installed" or "is not installed"
-  ! installed_record "$name" | grep -qE " ok installed |^$name-[0-9]" ||
+  ! grep -qE " ok installed |^$name-[0-9]" <<<"$(installed_record "$name")" ||
     fail "the printed commands kept the record: $(installed_record "$name")"
   modified >/tmp/bad
   report /tmp/bad "after the printed commands Nix's store does not verify"

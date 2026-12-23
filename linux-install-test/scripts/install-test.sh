@@ -195,7 +195,7 @@ done
 
 if [ "$nix_cases" = true ] && [ "${#packages[@]}" -gt 0 ]; then
   nixpkg=$(dirname "$(dirname "$(readlink -f "$(command -v nix-store)")")")
-  shared=$(nix-store -qR "$nixpkg" | grep -E -m 1 -- '-(zlib|bzip2|xz)-[0-9.]+$') ||
+  shared=$(nix-store -qR "$nixpkg" | grep -E -- '-(zlib|bzip2|xz)-[0-9.]+$' | sed -n 1p) ||
     fail "setup: no small library in Nix's own closure to share"
   prepare_nix
   for format in "${packages[@]}"; do
@@ -242,7 +242,7 @@ for artifact in "${wanted[@]}"; do
         chmod +x /tmp/$command
         read -ra args <<<\"\${COMMANDS_ARGS:-}\"
         output=\$(/tmp/$command \${args[@]+\"\${args[@]}\"} 2>&1 || true)
-        printf '%s: %s\n' $command \"\$(printf '%s' \"\$output\" | head -n 1)\"
+        printf '%s: %s\n' $command \"\$(printf '%s' \"\$output\" | sed -n 1p)\"
         [ -z \"\$USAGE_GREP\" ] || grep -qF -- \"\$USAGE_GREP\" <<<\"\$output\"
       " || fail "the AppImage $image does not run on $ubuntu"
   done
