@@ -103,6 +103,22 @@
               echo "self-test-multi-smoke: a missing command passed" >&2
               exit 1
             fi
+            # a control: a DEB without a command's link is refused, although the
+            # program is inside it; the same DEB packed again with it passes
+            work="$(mktemp -d)"
+            trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+            packed() {
+              dpkg-deb --root-owner-group -b "$work/root" "$work/hello-2.12.1-${system}.deb" >/dev/null
+              linux-artifact-smoke --artifacts-dir "$work" --artifact-version 2.12.1 \
+                --executable-name hello --artifacts deb
+            }
+            dpkg-deb -R ${selfTestMulti}/hello-2.12.1-${system}.deb "$work/root"
+            packed >/dev/null
+            rm "$work/root/usr/bin/hello"
+            if packed >/dev/null 2>&1; then
+              echo "self-test-multi-smoke: a DEB without its command's link passed" >&2
+              exit 1
+            fi
             echo "self-test-multi-smoke: OK"
           '';
         };

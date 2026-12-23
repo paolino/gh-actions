@@ -9,14 +9,15 @@
 # action installs and runs them): here their commands must lead to an
 # executable inside the package.
 #
-# The program run is the one the artifact itself names: the AppImage's
-# `entrypoint`, the package's `usr/bin/<command>` or `bin/<command>` link,
-# followed inside the extracted tree. A search by file name is only the
-# fallback, because a closure can hold two files of one name (a wrapper and the
-# program it wraps). `--commands` smokes several commands of one product (one
-# AppImage per command, one DEB and one RPM for all; see mk-linux-bundle.nix),
-# and `--smoke-args` runs each with arguments instead of none, for a program
-# whose no-argument run does something else than print its usage.
+# The program is the one the artifact itself names: the AppImage's
+# `entrypoint`, followed inside the extracted tree (a search by file name is
+# only the fallback, because a closure can hold two files of one name, a
+# wrapper and the program it wraps), and the DEB's and the RPM's
+# `usr/bin/<command>` link, which has to be there. `--commands` smokes several
+# commands of one product (one AppImage per command, one DEB and one RPM for
+# all; see mk-linux-bundle.nix), and `--smoke-args` runs each with arguments
+# instead of none, for a program whose no-argument run does something else
+# than print its usage.
 { pkgs
 , system
 , artifacts ? [ "appimage" "deb" "rpm" "musl" ]
@@ -150,7 +151,11 @@ pkgs.writeShellApplication {
     smoke_package() {
       dir="$1"
       for command in "''${wanted_commands[@]}"; do
-        bin="$(program_in "$dir" "$command" "$dir/usr/bin/$command" "$dir/bin/$command")"
+        [ -L "$dir/usr/bin/$command" ] || {
+          echo "the package has no link for the command $command in usr/bin" >&2
+          exit 1
+        }
+        bin="$(resolve "$dir" "$dir/usr/bin/$command")"
         case "$bin" in
           "$dir"/opt/*) ;;
           *) echo "the command $command leads to no program of the package: '$bin'" >&2; exit 1 ;;
