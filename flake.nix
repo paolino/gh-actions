@@ -102,6 +102,12 @@
       in
       {
         packages.self-test = selfTest;
+        # the cases of the rewriter the DEB and the RPM are made with
+        packages.self-test-relocate = pkgs.runCommand "self-test-relocate"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.zstd ]; } ''
+          python3 -B ${./nix/lib}/relocate_test.py
+          touch "$out"
+        '';
         packages.self-test-smoke = selfTestSmoke;
         packages.self-test-multi = selfTestMulti;
         packages.self-test-multi-smoke = selfTestMultiSmoke;

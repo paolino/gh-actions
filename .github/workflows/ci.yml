@@ -96,6 +96,8 @@ jobs:
       - uses: ./setup-nix
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: The cases of the rewriter the DEB and the RPM are made with
+        run: nix build -L .#self-test-relocate
       - name: Build the artifact matrix
         run: nix build -L .#self-test
       - name: Smoke every artifact from its extracted form
