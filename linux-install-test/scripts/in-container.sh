@@ -289,7 +289,7 @@ as_fresh() {
 }
 
 case_upgrade() {
-  local package earlier name later
+  local package earlier name later left=/bin.usr-is-merged diverted=false
   package=$(package_in /work/pkg)
   earlier=$(package_in /work/earlier)
   name=$(name_of "$package")
@@ -308,7 +308,18 @@ case_upgrade() {
   install_or_fail "$earlier" "$tool" || return 0
   [ -n "$(writable_under_nix)" ] ||
     fail "setup: the earlier package gives the write trial nothing to find"
+  # Ubuntu keeps a /bin folder a package brings under another name
+  if grep -q "$left" <<<"$(dpkg-divert --list /bin 2>/dev/null)"; then
+    diverted=true
+    [ "$(stat -c '%a %u' "$left")" = "775 0" ] ||
+      fail "setup: the earlier package left no group-writable folder"
+  fi
   install_or_fail "$package" "$tool" || return 0
+  if "$diverted" && [ -e "$left" ]; then
+    [ "$(stat -c '%a %u' "$left")" = "755 0" ] ||
+      fail "after the upgrade $left is $(stat -c '%a, owner %u' "$left")"
+    rmdir "$left" || fail "$left is not empty after the upgrade"
+  fi
   as_fresh "the upgrade"
   if [ -d /work/later ]; then
     later=$(package_in /work/later)

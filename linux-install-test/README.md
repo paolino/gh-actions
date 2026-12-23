@@ -17,7 +17,8 @@ network, on Debian for the DEB and on Fedora for the RPM:
   versioned by `earlier-version` (default: `1.0`). The package has to have that
   name and to sort above that version, and after the upgrade nothing is left
   under `/nix`. Then, with `later-artifacts-dir`, over that with the later
-  build.
+  build. The DEB is upgraded on Ubuntu too, where a `/bin.usr-is-merged` that
+  stays has to be writable by root alone.
 - **beside Nix**: on a container with a Nix store, install, run and remove
   leave Nix's files as they were and its store verifying.
 - **beside Nix with the earlier package**: the new one does not install, prints

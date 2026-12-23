@@ -67,6 +67,7 @@ let
       list = "dpkg -L ${name}";
       dropRecord = "sudo rm -f ${removed} && sudo sh -c ': > /var/lib/dpkg/info/${name}.list' && sudo dpkg --remove ${name}";
     };
+    postinst = script ./package-postinst.sh { };
     prerm = script ./package-prerm.sh { inherit name; };
     postrm = script ./package-postrm.sh { inherit name; };
   };
@@ -128,7 +129,7 @@ pkgs.runCommand "${name}-${version}-closure-packages"
   # checked against it
   find root -exec touch -h -d @1 {} +
   ${lib.optionalString (want "deb") (build "deb" debScripts
-    "--deb-no-default-config-files --before-install scripts/preinstall --before-remove scripts/prerm --after-remove scripts/postrm")}
+    "--deb-no-default-config-files --before-install scripts/preinstall --after-install scripts/postinst --before-remove scripts/prerm --after-remove scripts/postrm")}
   ${lib.optionalString (want "rpm") (build "rpm" rpmScripts
     # the RPM owns every folder it brings below /opt, so that removing it takes
     # them away; the system's folders stay the system's

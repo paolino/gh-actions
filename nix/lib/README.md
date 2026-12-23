@@ -97,6 +97,10 @@ On a machine with Nix where an earlier package of the same name has files under
 `/nix/store`, the DEB and the RPM stop before unpacking anything and print the
 commands to run, because removing that package would delete files Nix uses.
 
+Ubuntu keeps a `/bin` folder a package brings as `/bin.usr-is-merged`. Once
+installed, the DEB takes the write bits of group and others from that folder,
+when it is a real folder, root's and empty.
+
 ### A product of several commands
 
 A product whose commands are installed together passes them all:

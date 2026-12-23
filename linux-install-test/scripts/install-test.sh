@@ -110,8 +110,10 @@ earlier() {
   chmod 777 "$root$own/trial"
   chmod 666 "$root$own/trial/file"
   # its command links are in /bin, which is /usr/bin where /usr is merged: an
-  # upgrade must not take the new links away with the old ones
+  # upgrade must not take the new links away with the old ones. Group-writable,
+  # so that what an upgrade leaves of it on Ubuntu can be seen
   mkdir -p "$root/bin"
+  chmod 775 "$root/bin"
   for command in "${wanted_commands[@]}"; do
     printf '#!/bin/sh\necho earlier\n' >"$root$own/bin/$command"
     chmod 755 "$root$own/bin/$command"
@@ -226,6 +228,7 @@ for format in "${packages[@]}"; do
     for tool in "${tools[@]}"; do
       case_in "$format" "$image" upgrade "$tool"
     done
+    [ "$format" != deb ] || case_in deb "$ubuntu" upgrade apt
     case_in "$format" "$image" beside-nix
     case_in "$format" "$image" beside-nix-earlier
   fi
