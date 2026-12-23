@@ -6,7 +6,8 @@
 # /work holds pkg/ (the package), and as the case needs them beside/ (another
 # package), earlier/ (an older one of the same name, its files under /nix/store
 # and open to everyone), later/ (a newer one). The environment holds COMMANDS,
-# BESIDE_COMMANDS, COMMANDS_ARGS, USAGE_GREP and EXPECT_FILES.
+# BESIDE_COMMANDS, BESIDE_USAGE_GREP, COMMANDS_ARGS, USAGE_GREP and
+# EXPECT_FILES.
 #
 #   fresh             everything the package brings is root's and writable by
 #                     root alone, leads nowhere into /nix, runs for root and for
@@ -158,10 +159,10 @@ install_or_fail() {
   }
 }
 
-# run_commands "a,b": every command runs for root and for an ordinary user with
-# an empty HOME, and prints what is asked
+# run_commands "a,b" [GREP]: every command runs for root and for an ordinary
+# user with an empty HOME, and prints what is asked (GREP, else USAGE_GREP)
 run_commands() {
-  local commands command user home output args status
+  local commands command user home output args status wanted=${2-${USAGE_GREP:-}}
   IFS=',' read -ra commands <<<"$1"
   read -ra args <<<"${COMMANDS_ARGS:-}"
   for command in "${commands[@]}"; do
@@ -179,9 +180,8 @@ run_commands() {
       # 126 and 127: the program, its interpreter or a library is not there
       if [ "$status" -ge 126 ]; then
         fail "$command does not run for the $user user ($status): $(head -n 3 <<<"$output" | tr '\n' ' ')"
-      elif [ -n "${USAGE_GREP:-}" ] &&
-        ! grep -qF -- "$USAGE_GREP" <<<"$output"; then
-        fail "$command run by the $user user printed no [$USAGE_GREP]: $(head -n 3 <<<"$output" | tr '\n' ' ')"
+      elif [ -n "$wanted" ] && ! grep -qF -- "$wanted" <<<"$output"; then
+        fail "$command run by the $user user printed no [$wanted]: $(head -n 3 <<<"$output" | tr '\n' ' ')"
       fi
     done
   done
@@ -259,10 +259,10 @@ case_beside() {
   install_or_fail "$first" || return 0
   install_or_fail "$second" || return 0
   run_commands "$COMMANDS"
-  run_commands "$BESIDE_COMMANDS"
+  run_commands "$BESIDE_COMMANDS" "$BESIDE_USAGE_GREP"
   remove "$name" >/tmp/remove.log 2>&1 ||
     fail "removal of $name failed: $(tail -n 5 /tmp/remove.log | tr '\n' ' ')"
-  run_commands "$BESIDE_COMMANDS"
+  run_commands "$BESIDE_COMMANDS" "$BESIDE_USAGE_GREP"
   removed_entirely "$other"
 }
 

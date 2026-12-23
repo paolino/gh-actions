@@ -63,6 +63,10 @@ inputs:
     description: "Commands of the other package; defaults to beside-executable-name"
     required: false
     default: ""
+  beside-usage-grep:
+    description: "Substring each command of the other package's output must contain"
+    required: false
+    default: ""
   later-artifacts-dir:
     description: "A later build of the same package, installed over this one after the upgrade cases"
     required: false
@@ -98,6 +102,7 @@ runs:
         INPUT_BESIDE_ARTIFACT_VERSION: ${{ inputs.beside-artifact-version }}
         INPUT_BESIDE_EXECUTABLE_NAME: ${{ inputs.beside-executable-name }}
         INPUT_BESIDE_COMMANDS: ${{ inputs.beside-commands }}
+        INPUT_BESIDE_USAGE_GREP: ${{ inputs.beside-usage-grep }}
         INPUT_LATER_ARTIFACTS_DIR: ${{ inputs.later-artifacts-dir }}
         INPUT_LATER_ARTIFACT_VERSION: ${{ inputs.later-artifact-version }}
         INPUT_NIX_CASES: ${{ inputs.nix-cases }}

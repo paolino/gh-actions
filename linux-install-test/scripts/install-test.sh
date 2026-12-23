@@ -173,6 +173,7 @@ case_in() {
     -e COMMANDS="$commands" -e BESIDE_COMMANDS="$beside_commands" \
     -e COMMANDS_ARGS="${INPUT_SMOKE_ARGS:-}" \
     -e USAGE_GREP="${INPUT_USAGE_GREP:-}" \
+    -e BESIDE_USAGE_GREP="${INPUT_BESIDE_USAGE_GREP:-}" \
     -e EXPECT_FILES="${INPUT_EXPECT_FILES:-}" \
     "$image" bash /work/in-container.sh "$format" "$case_name" ${tool:+"$tool"} >/dev/null
   docker cp "$stage/work" "$name:/work"

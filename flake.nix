@@ -31,6 +31,15 @@
           glibcArtifacts = glibcArtifacts;
         };
         selfTestSmokeHarness = lib.mkLinuxArtifactSmoke { inherit pkgs system; };
+        # one command, for each way a name reaches the ten characters of the
+        # store's path: hello (five) replaces it, tree and bat (four and three)
+        # are padded, hello-again takes its room from the hash
+        oneCommand = executableName: glibcPackage: args:
+          lib.mkLinuxArtifacts ({
+            inherit pkgs system bundlers executableName glibcPackage;
+            version = "2.12.1";
+            inherit glibcArtifacts;
+          } // args);
         # A product of two commands installed together: one AppImage per
         # command, one DEB and one RPM that put both on the path.
         helloAgain = pkgs.writeShellScriptBin "hello-again" ''
@@ -40,6 +49,15 @@
           name = "hello-pair";
           paths = [ pkgs.hello helloAgain ];
           meta.mainProgram = "hello";
+        };
+        selfTestShort = oneCommand "tree" pkgs.tree { };
+        selfTestPadded = oneCommand "bat" pkgs.bat { };
+        # a script has no version in its store name: its published DEB would be
+        # 1.0, so this one carries the epoch such a package needs
+        selfTestLong = oneCommand "hello-again" helloAgain { versionEpoch = 1; };
+        selfTestLater = oneCommand "hello-again" helloAgain {
+          version = "2.12.2";
+          versionEpoch = 1;
         };
         selfTestMulti = lib.mkLinuxArtifacts {
           inherit pkgs system bundlers;
@@ -110,6 +128,10 @@
         '';
         packages.self-test-smoke = selfTestSmoke;
         packages.self-test-multi = selfTestMulti;
+        packages.self-test-short = selfTestShort;
+        packages.self-test-padded = selfTestPadded;
+        packages.self-test-long = selfTestLong;
+        packages.self-test-later = selfTestLater;
         packages.self-test-multi-smoke = selfTestMultiSmoke;
         packages.graph-easy = pkgs.graph-easy;
         apps.graph-easy = flake-utils.lib.mkApp {

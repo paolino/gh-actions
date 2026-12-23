@@ -60,8 +60,13 @@ in the workflows. See [`nix/lib/README.md`](./nix/lib/README.md) for signatures.
 - `mkLinuxArtifacts` — AppImage + DEB + RPM (from `glibcPackage`) + optional
   musl tarball (from `muslPackage`), per executable.
 - `mkLinuxBundle` / `mkMuslTarball` — the glibc-bundle and musl-tarball halves.
-- `mkLinuxArtifactSmoke` — runs each built artifact and greps a usage string
-  (configurable `--usage-grep` over combined stdout+stderr).
+- `mkLinuxArtifactSmoke` — runs each built AppImage and tarball and greps a
+  usage string (configurable `--usage-grep` over combined stdout+stderr), and
+  checks that the commands of a DEB and an RPM lead to a program in them.
+
+The DEB and the RPM install under `/opt/<executableName>`, writable by root
+alone (`nix/lib/README.md`); they run only installed, which the
+`linux-install-test` action does.
 - `mkDarwinHomebrewBundle` — Darwin tarball + Homebrew formula.
 
 ## Graph rendering

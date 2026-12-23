@@ -39,21 +39,58 @@ per-repo wiring recipe.
 };
 ```
 
-It composes `mkLinuxBundle` (glibc AppImage/DEB/RPM via the NixOS bundlers) and
+It composes `mkLinuxBundle` (glibc AppImage via the NixOS bundlers, DEB and RPM via `mkClosurePackages`) and
 `mkMuslTarball` (the static tarball). The default artifact set is symmetric:
 `[ "appimage" "deb" "rpm" "musl" ]`. Output names follow
 `<exe>-<version>-<system>.<ext>` plus a per-exe/system `SHA256SUMS`.
 
 `mkLinuxArtifactSmoke { inherit pkgs system; }` builds a check that runs each
-artifact and greps a usage string; override `--usage-grep` when the executable
+AppImage and tarball and greps a usage string, and checks that each command of a
+DEB or an RPM leads to an executable in the package (they run only installed,
+their libraries being under `/opt`; the install test below does that); override `--usage-grep` when the executable
 does not print the default `Usage:` token (e.g. an optparse-applicative tool
 that prints `Missing:` on no args, or needs `--help`).
 
+### Where the DEB and the RPM put their files
+
+`mkClosurePackages` makes every DEB and RPM, of one command or several. The
+whole runtime closure is installed under `/opt/<executableName>`, root's and
+writable by root alone, and `/nix` is left to Nix. The store's path is replaced,
+in every file and link, by one of the same length, so that no offset moves:
+
+| name | folder | in the files |
+|---|---|---|
+| five characters (`ckeri`) | `/opt/ckeri` | `/opt/ckeri/<hash>-…` |
+| fewer (`cwt`, `sckw`) | `/opt/cwt` | `/opt/./cwt/<hash>-…`, `/opt//sckw/<hash>-…` |
+| 6 to 25 (`tx-view`) | `/opt/tx-view` | `/opt/tx-view/<first 30 of the hash>-…` |
+
+From six characters on, `37 - length` characters of the 32 of the store hash
+stay: 17 for a name of 20, 12 (60 bits) for one of 25. A longer name is
+refused. Each package has its own folder, so two packages share no file.
+
+The build refuses: a store path left in any file, compressed and archive files
+included; two store paths that become one name; a rewritten path or link that
+leads nowhere in the package. It lists, and lets pass, the files that name
+`/nix/store` with no hash after it (in its log and in
+`<package name>.store-named-alone` of `closurePackages`). Archives (zip, jar)
+are read and never rewritten.
+
+With one command the installed package is called as the program's store folder
+is (`cwt-stamped` for a derivation of that name), and the command is `/bin/<program>`.
+With several it is called `executableName` and they are under `/usr/bin`. The
+installed version is `artifactVersion`. Where a package published earlier
+carries a version that sorts above the releases (the `1.0` of a derivation with
+no version in its name), pass `versionEpoch = 1` and say there why: apt and
+`rpm -U` otherwise refuse the release as older. An epoch can never be dropped
+again.
+
+On a machine with Nix where an earlier package of the same name has files under
+`/nix/store`, the DEB and the RPM stop before unpacking anything and print the
+commands to run, because removing that package would delete files Nix uses.
+
 ### A product of several commands
 
-The bundlers package one program per DEB or RPM, and two packages built from
-one product carry the same store paths, so they cannot be installed side by
-side. A product whose commands are installed together passes them all:
+A product whose commands are installed together passes them all:
 
 ```nix
 linux-release-artifacts = inputs.dev-assets.lib.mkLinuxArtifacts {
@@ -68,19 +105,16 @@ linux-release-artifacts = inputs.dev-assets.lib.mkLinuxArtifacts {
 
 Each command gets its own AppImage (`<command>-<version>-<system>.AppImage`);
 the product gets one DEB and one RPM (`<executableName>-<version>-<system>`)
-built by `mkClosurePackages`: the whole runtime closure under `/nix/store` and
-every command linked into `/usr/bin`, with the build refusing a closure path
-missing from the package. `commandPackages` names, per command, the package
+with every command linked into `/usr/bin`. `commandPackages` names, per command, the package
 its AppImage is built from (by default the whole product), so a command that
 needs less than the product ships less. `packageLinks` adds links to the DEB and the RPM, a
 path under the package root to a path in the closure, for the data users read
-beside the commands (for example `{ "usr/share/<name>" = "${product}/share/<name>"; }`). With the default `commands = [ executableName ]` the
-artifacts are the bundlers' own, as before.
+beside the commands (for example `{ "usr/share/<name>" = "${product}/share/<name>"; }`).
 
 The smoke harness takes `--commands a,b,c` for such a product, and
 `--smoke-args "ARGS"` to run each command with arguments (for example
 `--version`) instead of none, for a program whose no-argument run starts
-something rather than printing its usage. The program it runs is the one the
+something rather than printing its usage. The program it takes is the one the
 artifact names (the AppImage's `entrypoint`, the package's `usr/bin` or `bin`
 link), followed inside the extracted tree.
 

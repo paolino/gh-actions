@@ -40,8 +40,10 @@ The consumer's flake must expose:
   that accepts `--artifacts-dir`, `--artifact-version`,
   `--executable-name`, `--usage-grep`, and optionally
   `--artifacts a,b,c`. It extracts every artifact (AppImage / DEB /
-  RPM / musl) and requires `--usage-grep` to appear in the
-  executable's combined stdout+stderr no-args output.
+  RPM / musl) and requires `--usage-grep` to appear in the combined
+  stdout+stderr no-args output of the AppImage's and the tarball's program;
+  for the DEB and the RPM, whose programs run only installed, it checks
+  that the command leads to one in the package.
 - A version-emitting command (typically
   `scripts/release/get-cabal-version`) supplied via
   `release-version-command`. The action concatenates the git

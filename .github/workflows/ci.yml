@@ -146,6 +146,9 @@ jobs:
         run: |
           nix build -L --out-link single .#self-test
           nix build -L --out-link multi .#self-test-multi
+          for name in short padded long later; do
+            nix build -L --out-link "$name" ".#self-test-$name"
+          done
       - name: The single-command packages
         uses: ./linux-install-test
         with:
@@ -162,6 +165,36 @@ jobs:
           commands: hello,hello-again
           usage-grep: Hello
           expect-files: /usr/share/hello-pair/man/man1/hello.1.gz
+      # a name that takes its room from the store hash, beside a padded one;
+      # its published version would be 1.0, and a later build follows it
+      - name: A long name beside a short one, and upgraded
+        uses: ./linux-install-test
+        with:
+          artifacts-dir: long
+          artifact-version: 2.12.1
+          executable-name: hello-again
+          artifacts: deb,rpm
+          smoke-args: --version
+          usage-grep: GNU Hello
+          beside-artifacts-dir: short
+          beside-artifact-version: 2.12.1
+          beside-executable-name: tree
+          beside-usage-grep: tree v
+          later-artifacts-dir: later
+          later-artifact-version: 2.12.2
+      - name: A padded name beside a five-character one
+        uses: ./linux-install-test
+        with:
+          artifacts-dir: padded
+          artifact-version: 2.12.1
+          executable-name: bat
+          artifacts: deb,rpm
+          smoke-args: --version
+          usage-grep: bat
+          beside-artifacts-dir: single
+          beside-artifact-version: 2.12.1
+          beside-executable-name: hello
+          beside-usage-grep: GNU Hello
       - name: A file the package does not carry is refused
         id: missing-file
         continue-on-error: true
@@ -173,5 +206,6 @@ jobs:
           commands: hello,hello-again
           artifacts: deb
           expect-files: /usr/share/hello-pair/absent
+          nix-cases: "false"
       - name: The refusal happened
         run: test "${{ steps.missing-file.outcome }}" = failure

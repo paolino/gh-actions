@@ -4,6 +4,11 @@
 # symmetric matrix (AppImage/DEB/RPM/musl on both arches) and can be overridden
 # with --artifacts.
 #
+# The AppImage's program and the tarball's are run. A DEB's and an RPM's run
+# only installed, their libraries being under /opt (the linux-install-test
+# action installs and runs them): here their commands must lead to an
+# executable inside the package.
+#
 # The program run is the one the artifact itself names: the AppImage's
 # `entrypoint`, the package's `usr/bin/<command>` or `bin/<command>` link,
 # followed inside the extracted tree. A search by file name is only the
@@ -46,8 +51,9 @@ pkgs.writeShellApplication {
         [--commands a,b,c]    (the product's commands; default: NAME)
         [--smoke-args "ARGS"] (arguments each command runs with; default: none)
 
-    Extracts each artifact and runs each command, requiring its combined
-    output to contain --usage-grep (when given).
+    Extracts each artifact. Runs each command of the AppImages and the tarball,
+    requiring its combined output to contain --usage-grep (when given); checks
+    that each command of the DEB and the RPM leads to a program in the package.
     USAGE
     }
 
@@ -144,7 +150,15 @@ pkgs.writeShellApplication {
     smoke_package() {
       dir="$1"
       for command in "''${wanted_commands[@]}"; do
-        smoke_cli "$(program_in "$dir" "$command" "$dir/usr/bin/$command" "$dir/bin/$command")"
+        bin="$(program_in "$dir" "$command" "$dir/usr/bin/$command" "$dir/bin/$command")"
+        case "$bin" in
+          "$dir"/opt/*) ;;
+          *) echo "the command $command leads to no program of the package: '$bin'" >&2; exit 1 ;;
+        esac
+        test -f "$bin" && test -x "$bin" || {
+          echo "the command $command does not lead to an executable: $bin" >&2
+          exit 1
+        }
       done
     }
 

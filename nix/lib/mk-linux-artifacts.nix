@@ -18,8 +18,10 @@
 , commands ? [ executableName ]
   # per command, the package its AppImage is built from (mk-linux-bundle.nix)
 , commandPackages ? { }
-  # further links in the product DEB and RPM (mk-linux-bundle.nix)
+  # further links in the DEB and RPM (mk-linux-bundle.nix)
 , packageLinks ? { }
+  # an epoch of the installed version (mk-closure-packages.nix versionEpoch)
+, versionEpoch ? null
 , glibcArtifacts ? (
     # Symmetric across arches: aarch64 ships DEB/RPM too (NixOS bundlers
     # support them on aarch64-linux). Proven by the arm self-test.
@@ -28,7 +30,7 @@
 }:
 let
   glibc = import ./mk-linux-bundle.nix {
-    inherit pkgs system executableName version artifactVersion bundlers commands commandPackages packageLinks;
+    inherit pkgs system executableName version artifactVersion bundlers commands commandPackages packageLinks versionEpoch;
     package = glibcPackage;
     artifacts = glibcArtifacts;
   };

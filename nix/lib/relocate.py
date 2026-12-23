@@ -68,13 +68,16 @@ def layers(data):
     inner = unpacked(data)
     if inner:
         yield from layers(inner[0])
-    elif data.startswith(ZIP):
-        yield data
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return
+    yield data
+    if data.startswith(ZIP):
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:  # not an archive after all
+            return
+        with archive:
             for entry in archive.infolist():
                 yield from layers(archive.read(entry))
-    else:
-        yield data
 
 
 class Relocation:

@@ -263,6 +263,13 @@ class Refusals(Case):
         self.accepted(c)
 
 
+class NotWhatItSeems(Case):
+    def test_a_file_that_only_begins_like_an_archive_is_read_as_it_is(self):
+        c = self.closure("tx-view")
+        c.put(f"{B}/data", b"PK\x03\x04 not a zip")
+        self.accepted(c)
+
+
 class StoreNamedAlone(Case):
     """/nix/store with no hash after it is listed, not refused."""
 

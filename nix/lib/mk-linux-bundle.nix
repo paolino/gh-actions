@@ -3,13 +3,17 @@
 # linux-release.nix that consumers used to copy. aarch64 callers typically pass
 # `artifacts = [ "appimage" ]` (DEB/RPM are x86_64-only in our matrix).
 #
+# The AppImages are the NixOS bundlers'. The DEB and the RPM are
+# mk-closure-packages.nix's: the closure under /opt/<executableName>, root's
+# and writable by root alone.
+#
 # `commands` lists the package's commands a user installs. With one command
-# (the default, `executableName`) the artifacts are the bundlers' own. With
-# several, every command gets its own AppImage (`<command>-<version>-<system>`)
-# and the product gets one DEB and one RPM (`<executableName>-<version>-<system>`)
-# that link every command into /usr/bin (mk-closure-packages.nix): the
-# bundlers' per-program packages of one product share store paths and cannot
-# be installed together.
+# (the default, `executableName`) the DEB and the RPM link the package's main
+# program into /bin, and the installed package is called as the program's store
+# folder is (`cwt-stamped` for a derivation of that name). With several, every
+# command gets its own AppImage (`<command>-<version>-<system>`) and the product
+# gets one DEB and one RPM, called `executableName`, that link every command
+# into /usr/bin.
 { pkgs
 , system
 , executableName
@@ -22,9 +26,11 @@
   # per command, the package its AppImage is built from (default: the whole
   # product); a command that needs less than the product ships less
 , commandPackages ? { }
-  # further links in the product DEB and RPM (mk-closure-packages.nix links),
-  # for example the data its users read beside the commands
+  # further links in the DEB and RPM (mk-closure-packages.nix links), for
+  # example the data its users read beside the commands
 , packageLinks ? { }
+  # an epoch of the installed version (mk-closure-packages.nix versionEpoch)
+, versionEpoch ? null
 }:
 let
   lib = pkgs.lib;
@@ -39,49 +45,45 @@ let
   };
   appImageOf = command: bundlers.bundlers.${system}.toAppImage (withMain command);
   appImage = bundlers.bundlers.${system}.toAppImage package;
-  deb = bundlers.bundlers.${system}.toDEB package;
-  rpm = bundlers.bundlers.${system}.toRPM package;
-  closurePackages = import ./mk-closure-packages.nix {
-    inherit pkgs package commands;
-    links = packageLinks;
-    name = executableName;
+  # the single command: the main program, and the name its store folder gives
+  program = builtins.unsafeDiscardStringContext (lib.getExe package);
+  programFolder = baseNameOf (dirOf (dirOf program));
+  installedName =
+    if multi then executableName
+    else (builtins.parseDrvName (builtins.substring 33 (-1) programFolder)).name;
+  closurePackages = import ./mk-closure-packages.nix ({
+    inherit pkgs versionEpoch;
+    name = installedName;
+    folder = executableName;
     version = artifactVersion;
+    links = packageLinks;
     formats = builtins.filter want [ "deb" "rpm" ];
-  };
-  singleCommand = ''
-    ${lib.optionalString (want "appimage") ''
-      cp -L ${appImage} "$out/${base}.AppImage"
-    ''}
-    ${lib.optionalString (want "deb") ''
-      deb_file="$(find ${deb} -maxdepth 1 -type f -name '*.deb' | head -1)"
-      test -n "$deb_file"
-      cp "$deb_file" "$out/${base}.deb"
-    ''}
-    ${lib.optionalString (want "rpm") ''
-      rpm_file="$(find ${rpm} -maxdepth 1 -type f -name '*.rpm' | head -1)"
-      test -n "$rpm_file"
-      cp "$rpm_file" "$out/${base}.rpm"
-    ''}
-  '';
-  severalCommands = ''
-    ${lib.optionalString (want "appimage") (lib.concatMapStringsSep "\n"
+  } // (if multi then { inherit package commands; } else {
+    package = lib.getBin package;
+    commands = [ (baseNameOf program) ];
+    binDir = "bin";
+  }));
+  appImages = if multi then
+    lib.concatMapStringsSep "\n"
       (command: ''cp -L ${appImageOf command} "$out/${command}-${artifactVersion}-${system}.AppImage"'')
-      commands)}
-    ${lib.optionalString (want "deb") ''
-      cp ${closurePackages}/${executableName}.deb "$out/${base}.deb"
-    ''}
-    ${lib.optionalString (want "rpm") ''
-      cp ${closurePackages}/${executableName}.rpm "$out/${base}.rpm"
-    ''}
-  '';
+      commands
+  else ''cp -L ${appImage} "$out/${base}.AppImage"'';
 in
-assert lib.assertMsg (packageLinks == { } || multi)
-  "packageLinks needs several commands: the bundlers' single-program packages take no links";
 pkgs.runCommand "${executableName}-${artifactVersion}-${system}-glibc-artifacts"
   {
     nativeBuildInputs = [ pkgs.coreutils pkgs.findutils ];
-    passthru = { inherit appImage deb rpm commands; } // lib.optionalAttrs multi { inherit closurePackages; };
+    passthru = {
+      inherit appImage commands closurePackages;
+      deb = closurePackages;
+      rpm = closurePackages;
+    };
   } ''
   mkdir -p "$out"
-  ${if multi then severalCommands else singleCommand}
+  ${lib.optionalString (want "appimage") appImages}
+  ${lib.optionalString (want "deb") ''
+    cp ${closurePackages}/${installedName}.deb "$out/${base}.deb"
+  ''}
+  ${lib.optionalString (want "rpm") ''
+    cp ${closurePackages}/${installedName}.rpm "$out/${base}.rpm"
+  ''}
 ''
