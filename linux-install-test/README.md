@@ -8,7 +8,8 @@ network, on Debian for the DEB and on Fedora for the RPM:
   and writable by root alone, names no store path, runs for root and for an
   ordinary user with an empty HOME, and goes away on removal. An ordinary user
   tries to write to all of it; the same trial is refused on a file of the
-  system and succeeds on the user's own.
+  system and succeeds on the user's own. Removal of the DEB leaves a folder
+  with the name of its removal marker that was there before.
 - **beside** (with `beside-artifacts-dir`): two packages installed together both
   run; with the first removed the second still does.
 - **upgrade** with `dpkg -i`, `apt-get install ./file` and `rpm -U`: over an

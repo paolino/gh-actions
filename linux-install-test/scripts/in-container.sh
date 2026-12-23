@@ -12,7 +12,8 @@
 #   fresh             everything the package brings is root's and writable by
 #                     root alone, leads nowhere into /nix, runs for root and for
 #                     an ordinary user, and goes away on removal. An ordinary
-#                     user tries to write to all of it.
+#                     user tries to write to all of it. Removal of a DEB leaves
+#                     a marker folder it did not make.
 #   beside            two packages installed together both run; with the first
 #                     removed the second still does.
 #   upgrade TOOL      over the earlier package, with dpkg, apt or rpm: as fresh,
@@ -246,6 +247,14 @@ case_fresh() {
   [ ! -e /nix ] || fail "the package made /nix on a system that had none"
   run_commands "$COMMANDS"
   removed_entirely "$name"
+  [ "$format" = deb ] || return 0
+  # a folder with the name of the DEB's removal marker that was there before
+  mkdir "/opt/.$name-removal"
+  install_or_fail "$package" || return 0
+  remove "$name" >/tmp/remove.log 2>&1 ||
+    fail "removal failed: $(tail -n 5 /tmp/remove.log | tr '\n' ' ')"
+  [ -d "/opt/.$name-removal" ] ||
+    fail "removal took away a folder it did not make: /opt/.$name-removal"
 }
 
 case_beside() {
