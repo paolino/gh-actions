@@ -9,7 +9,9 @@ network, on Debian for the DEB and on Fedora for the RPM:
   ordinary user with an empty HOME, and goes away on removal. An ordinary user
   tries to write to all of it; the same trial is refused on a file of the
   system and succeeds on the user's own. Removal of the DEB leaves a folder
-  with the name of its removal marker that was there before.
+  with the name of its removal marker that was there before. Installing it takes
+  the write bits of group and others from an empty `/bin.usr-is-merged`, and
+  leaves one that holds a file as it is.
 - **beside** (with `beside-artifacts-dir`): two packages installed together both
   run; with the first removed the second still does.
 - **upgrade** with `dpkg -i`, `apt-get install ./file` and `rpm -U`: over a

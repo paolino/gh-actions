@@ -13,7 +13,8 @@
 #                     root alone, leads nowhere into /nix, runs for root and for
 #                     an ordinary user, and goes away on removal. An ordinary
 #                     user tries to write to all of it. Removal of a DEB leaves
-#                     a marker folder it did not make.
+#                     a marker folder it did not make. Installing it closes an
+#                     empty /bin.usr-is-merged and leaves one that holds a file.
 #   beside            two packages installed together both run; with the first
 #                     removed the second still does.
 #   upgrade TOOL      over the earlier package, whose name it has and whose
@@ -256,6 +257,29 @@ case_fresh() {
     fail "removal failed: $(tail -n 5 /tmp/remove.log | tr '\n' ' ')"
   [ -d "/opt/.$name-removal" ] ||
     fail "removal took away a folder it did not make: /opt/.$name-removal"
+  local left=/bin.usr-is-merged holds mode want
+  [ ! -e "$left" ] || {
+    fail "setup: $left is there already"
+    return 0
+  }
+  for holds in "nothing" "a file"; do
+    mkdir "$left"
+    chmod 775 "$left"
+    want=755
+    if [ "$holds" != nothing ]; then
+      # a name that a command substitution reads as no output
+      : >"$left/"$'\n'
+      want=775
+    fi
+    install_or_fail "$package" || return 0
+    mode=$(stat -c %a "$left")
+    [ "$mode" = "$want" ] ||
+      fail "with $holds in it, $left is $mode after the install, not $want"
+    remove "$name" >/tmp/remove.log 2>&1 ||
+      fail "removal failed: $(tail -n 5 /tmp/remove.log | tr '\n' ' ')"
+    rm -f "$left/"$'\n'
+    rmdir "$left"
+  done
 }
 
 case_beside() {
