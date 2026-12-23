@@ -195,7 +195,7 @@ installed_as_required() {
   unchanged /tmp/before /tmp/after "installing"
   [ -s /tmp/brought ] || fail "the package brought nothing"
 
-  awk -F '\t' '$1 !~ /^\/(opt|bin|usr\/bin|usr\/share)(\/|$)/ { print $1 ";" }' \
+  awk -F '\t' '$1 !~ /^\/(opt|usr\/bin|usr\/share)(\/|$)/ { print $1 ";" }' \
     /tmp/brought >/tmp/bad
   report /tmp/bad "brought outside /opt, the commands and /usr/share"
   awk -F '\t' '$4 != "0:0" { print $1 " is " $4 ";" }' /tmp/brought >/tmp/bad

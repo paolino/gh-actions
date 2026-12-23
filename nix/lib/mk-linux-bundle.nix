@@ -7,13 +7,14 @@
 # mk-closure-packages.nix's: the closure under /opt/<executableName>, root's
 # and writable by root alone.
 #
-# `commands` lists the package's commands a user installs. With one command
-# (the default, `executableName`) the DEB and the RPM link the package's main
-# program into /bin, and the installed package is called as the program's store
-# folder is (`cwt-stamped` for a derivation of that name). With several, every
-# command gets its own AppImage (`<command>-<version>-<system>`) and the product
-# gets one DEB and one RPM, called `executableName`, that link every command
-# into /usr/bin.
+# `commands` lists the package's commands a user installs. The DEB and the RPM
+# link every command into /usr/bin: a package that brings /bin itself leaves a
+# stray /bin.usr-is-merged behind on Ubuntu. With one command (the default,
+# `executableName`) the link is to the package's main program and the installed
+# package is called as the program's store folder is (`cwt-stamped` for a
+# derivation of that name). With several, every command gets its own AppImage
+# (`<command>-<version>-<system>`) and the product gets one DEB and one RPM,
+# called `executableName`.
 { pkgs
 , system
 , executableName
@@ -61,7 +62,6 @@ let
   } // (if multi then { inherit package commands; } else {
     package = lib.getBin package;
     commands = [ (baseNameOf program) ];
-    binDir = "bin";
   }));
   appImages = if multi then
     lib.concatMapStringsSep "\n"

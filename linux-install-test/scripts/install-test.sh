@@ -79,26 +79,22 @@ with_packagers() {
 # where the new one has an epoch and 0 otherwise, its files under /nix/store and
 # open to everyone, holding one store path that Nix has too
 earlier() {
-  local format=$1 package=$2 out=$3 name epoch version own root command link
+  local format=$1 package=$2 out=$3 name epoch version own root command
   local -a options
   case $format in
     deb)
       name=$(with_packagers dpkg-deb -f "$package" Package)
       epoch=$(with_packagers dpkg-deb -f "$package" Version | grep -c : || true)
-      with_packagers dpkg-deb -c "$package" | awk '{ print substr($6, 2) }' >"$out.paths"
       options=(--deb-no-default-config-files)
       ;;
     rpm)
       name=$(with_packagers rpm -qp --nosignature --qf '%{NAME}' "$package")
       epoch=$(with_packagers rpm -qp --nosignature --qf '%{EPOCH}' "$package" |
         grep -vc none || true)
-      with_packagers rpm -qpl --nosignature "$package" >"$out.paths"
       # folders of the system stay the system's: rpm would rewrite the mode of
       # one that is there
       options=(--rpm-auto-add-directories --rpm-defattrdir 777
         --rpm-auto-add-exclude-directories /bin
-        --rpm-auto-add-exclude-directories /usr
-        --rpm-auto-add-exclude-directories /usr/bin
         --rpm-auto-add-exclude-directories /nix
         --rpm-auto-add-exclude-directories /nix/store)
       ;;
@@ -108,19 +104,16 @@ earlier() {
   own=/nix/store/00000000000000000000000000000000-earlier-$name
   mkdir -p "$root/nix/store" "$root$own/bin"
   cp -R --preserve=mode "$shared" "$root/nix/store/"
+  # its command links are in /bin, which is /usr/bin where /usr is merged: an
+  # upgrade must not take the new links away with the old ones
+  mkdir -p "$root/bin"
   for command in "${wanted_commands[@]}"; do
-    link=$(grep -E -m 1 "^(/usr)?/bin/$command\$" "$out.paths") ||
-      fail "setup: $(basename "$package") has no link for $command"
     printf '#!/bin/sh\necho earlier\n' >"$root$own/bin/$command"
-    mkdir -p "$root$(dirname "$link")"
-    ln -s "$own/bin/$command" "$root$link"
+    ln -s "$own/bin/$command" "$root/bin/$command"
   done
   chmod -R a+rwx "$root"
-  local -a top=(nix)
-  [ -d "$root/bin" ] && top+=(bin)
-  [ -d "$root/usr" ] && top+=(usr)
   with_packagers fpm -s dir -t "$format" -n "$name" -v "$version" -C "$root" \
-    --workdir "$out" -p "$out/" "${options[@]}" "${top[@]}" >"$out/fpm.log" 2>&1 ||
+    --workdir "$out" -p "$out/" "${options[@]}" nix bin >"$out/fpm.log" 2>&1 ||
     fail "setup: no earlier package: $(tail -n 3 "$out/fpm.log" | tr '\n' ' ')"
 }
 

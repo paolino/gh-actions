@@ -75,10 +75,10 @@ leads nowhere in the package. It lists, and lets pass, the files that name
 `<package name>.store-named-alone` of `closurePackages`). Archives (zip, jar)
 are read and never rewritten.
 
-With one command the installed package is called as the program's store folder
-is (`cwt-stamped` for a derivation of that name), and the command is `/bin/<program>`.
-With several it is called `executableName` and they are under `/usr/bin`. The
-installed version is `artifactVersion`. Where a package published earlier
+The commands are linked into `/usr/bin`. With one command the installed package
+is called as the program's store folder is (`cwt-stamped` for a derivation of
+that name); with several it is called `executableName`. The installed version is
+`artifactVersion`. Where a package published earlier
 carries a version that sorts above the releases (the `1.0` of a derivation with
 no version in its name), pass `versionEpoch = 1` and say there why: apt and
 `rpm -U` otherwise refuse the release as older. An epoch can never be dropped

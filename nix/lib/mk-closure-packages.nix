@@ -21,8 +21,6 @@
 , links ? { }
   # the folder under /opt, up to 25 characters
 , folder ? name
-  # where the commands are linked
-, binDir ? "usr/bin"
   # An epoch of the installed version, for a package whose published version
   # sorts above its releases. It can never be dropped again, so the caller
   # names it and says why; nothing here guesses it.
@@ -31,7 +29,7 @@
 let
   closure = pkgs.closureInfo { rootPaths = [ package ]; };
   want = format: builtins.elem format formats;
-  linkPaths = map (command: "/${binDir}/${command}") commands
+  linkPaths = map (command: "/usr/bin/${command}") commands
     ++ map (path: "/${path}") (builtins.attrNames links);
 
   linkCommands = lib.concatMapStringsSep "\n"
@@ -40,7 +38,7 @@ let
         echo ${lib.escapeShellArg "mk-closure-packages: ${package} has no bin/${command}"} >&2
         exit 1
       }
-      ln -s ${lib.escapeShellArg "${package}/bin/${command}"} root/${binDir}/${lib.escapeShellArg command}
+      ln -s ${lib.escapeShellArg "${package}/bin/${command}"} root/usr/bin/${lib.escapeShellArg command}
     '')
     commands;
   linkData = lib.concatStringsSep "\n" (lib.mapAttrsToList
@@ -112,7 +110,7 @@ pkgs.runCommand "${name}-${version}-closure-packages"
   } ''
   set -euo pipefail
   export HOME="$TMPDIR" LC_ALL=C
-  mkdir -p root/opt/${folder} root/${binDir} "$out"
+  mkdir -p root/opt/${folder} root/usr/bin "$out"
   # symbolic links stay links; hard links are not kept: the store links equal
   # files of different paths together, and dpkg refuses an archive whose hard
   # links point into another package path it has not unpacked yet
@@ -134,6 +132,6 @@ pkgs.runCommand "${name}-${version}-closure-packages"
   ${lib.optionalString (want "rpm") (build "rpm" rpmScripts
     # the RPM owns every folder it brings below /opt, so that removing it takes
     # them away; the system's folders stay the system's
-    "--rpm-os linux --before-install scripts/preinstall --rpm-auto-add-directories --rpm-auto-add-exclude-directories /opt --rpm-auto-add-exclude-directories /bin --rpm-auto-add-exclude-directories /usr --rpm-auto-add-exclude-directories /usr/bin --rpm-auto-add-exclude-directories /usr/share")}
+    "--rpm-os linux --before-install scripts/preinstall --rpm-auto-add-directories --rpm-auto-add-exclude-directories /opt --rpm-auto-add-exclude-directories /usr --rpm-auto-add-exclude-directories /usr/bin --rpm-auto-add-exclude-directories /usr/share")}
   ls -l "$out"
 ''
