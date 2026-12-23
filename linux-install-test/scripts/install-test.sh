@@ -168,7 +168,6 @@ case_in() {
       cp "$work/earlier-$format"/*."$format" "$stage/work/earlier/"
       ;;
   esac
-  echo "$name" >>"$work/containers"
   docker create --name "$name" --network none \
     -e COMMANDS="$commands" -e BESIDE_COMMANDS="$beside_commands" \
     -e COMMANDS_ARGS="${INPUT_SMOKE_ARGS:-}" \
@@ -176,6 +175,9 @@ case_in() {
     -e BESIDE_USAGE_GREP="${INPUT_BESIDE_USAGE_GREP:-}" \
     -e EXPECT_FILES="${INPUT_EXPECT_FILES:-}" \
     "$image" bash /work/in-container.sh "$format" "$case_name" ${tool:+"$tool"} >/dev/null
+  # recorded only now: the cleanup removes containers this run created, never one
+  # that already had the name
+  echo "$name" >>"$work/containers"
   docker cp "$stage/work" "$name:/work"
   case $case_name in
     beside-nix*) docker cp - "$name:/" <"$work/nix.tar" ;;
