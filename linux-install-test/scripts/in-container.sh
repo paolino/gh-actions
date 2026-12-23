@@ -407,7 +407,9 @@ case_beside_nix_earlier() {
       [ -e "$line" ] || [ -L "$line" ] || echo "$line"
     done >/tmp/bad
   report /tmp/bad "the printed commands deleted files"
-  ! installed_record "$name" | grep -q "installed\|^$name" ||
+  # dpkg says "... ok installed", rpm the full name; a package that is gone is
+  # "not-installed" or "is not installed"
+  ! installed_record "$name" | grep -qE " ok installed |^$name-[0-9]" ||
     fail "the printed commands kept the record: $(installed_record "$name")"
   modified >/tmp/bad
   report /tmp/bad "after the printed commands Nix's store does not verify"
