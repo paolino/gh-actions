@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 import zipfile
+import zlib
 
 LONGEST = 25  # 12 characters of hash stay: 60 bits
 
@@ -88,19 +89,50 @@ def archive(data):
         return None
 
 
+def leading(data):
+    """What the compressed streams data begins with hold, whatever follows
+    them, else None."""
+    if data.startswith(b"\x28\xb5\x2f\xfd"):  # zstd says so and goes on
+        run = subprocess.run(
+            ["zstd", "-q", "-c", "-d"], input=data, capture_output=True
+        )
+        return run.stdout or None
+    for magic, decompressor in (
+        (b"\x1f\x8b", lambda: zlib.decompressobj(16 + zlib.MAX_WBITS)),
+        (b"\xfd7zXZ\x00", lzma.LZMADecompressor),
+        (b"BZh", bz2.BZ2Decompressor),
+    ):
+        if data.startswith(magic):
+            held = b""
+            try:
+                while data.startswith(magic):
+                    stream = decompressor()
+                    held += stream.decompress(data)
+                    data = stream.unused_data
+            except Exception:  # not a stream from here on
+                pass
+            return held or None
+    return None
+
+
 def innermost(data):
-    """data with every compression around it taken off."""
-    inner = unpacked(data)
+    """data with every compression around it taken off, down to an archive."""
+    inner = None if archive(data) is not None else unpacked(data)
     return innermost(inner[0]) if inner else data
 
 
 def layers(data):
-    """Every content data holds: itself, unpacked, and each archive entry."""
+    """Every content data holds: itself or what it unpacks to, and each archive
+    entry. An archive is looked for before anything is unpacked, wherever its
+    first header sits; what is compressed in front of it is read too."""
     data = innermost(data)
     yield data
     opened = archive(data)
     if opened is None:
         return
+    first = leading(data)
+    if first:
+        yield from layers(first)
     with opened:
         for entry in opened.infolist():
             try:
@@ -267,13 +299,13 @@ class Relocation:
         return pattern.sub(replaced, data)
 
     def content(self, data):
+        if archive(data) is not None:
+            return data
         inner = unpacked(data)
         if inner:
             plain, pack = inner
             rewritten = self.content(plain)
             return data if rewritten == plain else pack(rewritten)
-        if archive(data) is not None:
-            return data
         return self.text(data)
 
     def renamed(self, component):

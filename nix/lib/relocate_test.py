@@ -391,6 +391,40 @@ class Archives(Case):
                 [after] = c.opt.glob("*/app.pyz")
                 self.assertEqual(after.read_bytes(), data)
 
+    COMPRESSORS = {
+        "gzip": gzip.compress,
+        "xz": lzma.compress,
+        "bzip2": bz2.compress,
+        "zstd": zstd,
+    }
+
+    def test_a_store_path_around_one_behind_a_compressed_beginning(self):
+        address = f"{STORE}/{A}/bin/sh".encode()
+        for how, pack in self.COMPRESSORS.items():
+            for where, data in (
+                ("in the beginning", pack(address) + zipped(b"ok")),
+                ("in the archive", pack(b"plain") + zipped(address)),
+            ):
+                for name in ("tx-view", "cwt"):
+                    with self.subTest(how=how, where=where, name=name):
+                        c = self.closure(name)
+                        c.put(f"{B}/app", data)
+                        run = self.refused(c, "a store path is left")
+                        self.assertIn("app", run.stderr)
+
+    def test_one_behind_a_compressed_beginning_is_left_as_it_was(self):
+        for how, pack in self.COMPRESSORS.items():
+            for name in ("tx-view", "cwt"):
+                with self.subTest(how=how, name=name):
+                    c = self.closure(name)
+                    data = pack(b"nothing here") + zipped(b"ok")
+                    c.put(f"{B}/app", data)
+                    self.accepted(c)
+                    [after] = c.opt.glob("*/app")
+                    self.assertEqual(after.read_bytes(), data)
+                    with zipfile.ZipFile(after) as z:
+                        self.assertEqual(z.read("entry.txt"), b"ok")
+
     def test_one_that_does_not_pass_its_checksums_is_refused(self):
         c = self.closure("tx-view")
         data = bytearray(zipped(b"0123456789" * 8))
