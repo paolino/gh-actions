@@ -1,5 +1,5 @@
 name: "Linux install test"
-description: "Install the DEB on Ubuntu and the RPM on Fedora, run each AppImage, on machines without Nix, and run every command"
+description: "Install the DEB and the RPM in clean containers, check what they leave and who may write it, run every command and each AppImage"
 
 inputs:
   artifacts-dir:
@@ -35,14 +35,46 @@ inputs:
     description: "Space-separated absolute paths that must exist after the DEB and the RPM are installed (data the product ships beside its commands)"
     required: false
     default: ""
+  debian-image:
+    description: "Image every case of the DEB runs on"
+    required: false
+    default: "debian@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db"
   ubuntu-image:
-    description: "Image the DEB is installed and the AppImages run on"
+    description: "Image the DEB is installed fresh on too, and the AppImages run on"
     required: false
     default: "ubuntu:24.04"
   fedora-image:
-    description: "Image the RPM is installed on"
+    description: "Image every case of the RPM runs on"
     required: false
     default: "fedora:41"
+  beside-artifacts-dir:
+    description: "Artifacts of another package, installed beside this one; then this one is removed and the other runs"
+    required: false
+    default: ""
+  beside-artifact-version:
+    description: "Artifact version of the other package"
+    required: false
+    default: ""
+  beside-executable-name:
+    description: "Executable name of the other package"
+    required: false
+    default: ""
+  beside-commands:
+    description: "Commands of the other package; defaults to beside-executable-name"
+    required: false
+    default: ""
+  later-artifacts-dir:
+    description: "A later build of the same package, installed over this one after the upgrade cases"
+    required: false
+    default: ""
+  later-artifact-version:
+    description: "Artifact version of the later build"
+    required: false
+    default: ""
+  nix-cases:
+    description: "Run the upgrade from an earlier package and the cases beside Nix; they need nix on the runner"
+    required: false
+    default: "true"
 
 runs:
   using: "composite"
@@ -61,4 +93,12 @@ runs:
         INPUT_EXPECT_FILES: ${{ inputs.expect-files }}
         INPUT_UBUNTU_IMAGE: ${{ inputs.ubuntu-image }}
         INPUT_FEDORA_IMAGE: ${{ inputs.fedora-image }}
+        INPUT_DEBIAN_IMAGE: ${{ inputs.debian-image }}
+        INPUT_BESIDE_ARTIFACTS_DIR: ${{ inputs.beside-artifacts-dir }}
+        INPUT_BESIDE_ARTIFACT_VERSION: ${{ inputs.beside-artifact-version }}
+        INPUT_BESIDE_EXECUTABLE_NAME: ${{ inputs.beside-executable-name }}
+        INPUT_BESIDE_COMMANDS: ${{ inputs.beside-commands }}
+        INPUT_LATER_ARTIFACTS_DIR: ${{ inputs.later-artifacts-dir }}
+        INPUT_LATER_ARTIFACT_VERSION: ${{ inputs.later-artifact-version }}
+        INPUT_NIX_CASES: ${{ inputs.nix-cases }}
       run: bash "${{ github.action_path }}/scripts/install-test.sh"

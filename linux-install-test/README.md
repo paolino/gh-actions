@@ -1,22 +1,34 @@
 # Linux install test composite action
 
-Install the artifacts of `lib.mkLinuxArtifacts` the way a user does, on
-machines that have no Nix, and run every command:
+Install the artifacts of `lib.mkLinuxArtifacts` the way a user does, and check
+what they leave. Each case of each package runs in its own container with no
+network, on Debian for the DEB and on Fedora for the RPM:
 
-- the DEB with `apt-get install` on Ubuntu (`ubuntu:24.04` by default);
-- the RPM with `rpm -i` on Fedora (`fedora:41` by default);
-- each AppImage as a file on Ubuntu, in a privileged container, because an
-  AppImage mounts itself (FUSE) and maps its store (user namespaces), as a
-  desktop allows and a default container does not.
+- **fresh** (the DEB on Ubuntu too): everything the package brought is root's
+  and writable by root alone, names no store path, runs for root and for an
+  ordinary user with an empty HOME, and goes away on removal. An ordinary user
+  tries to write to all of it; the same trial is refused on a file of the
+  system and succeeds on the user's own.
+- **beside** (with `beside-artifacts-dir`): two packages installed together both
+  run; with the first removed the second still does.
+- **upgrade** with `dpkg -i`, `apt-get install ./file` and `rpm -U`: over an
+  older package of the same name whose files are under `/nix/store` and open to
+  everyone (version 1.0 where the new one has an epoch); then, with
+  `later-artifacts-dir`, over that with the later build.
+- **beside Nix**: on a container with a Nix store, install, run and remove
+  leave Nix's files as they were and its store verifying.
+- **beside Nix with the earlier package**: the new one does not install, prints
+  commands, and after them it does.
 
-Each container is checked to have no `/nix` before the install, and each
-command is run from the path the package put it on (`/usr/bin/<command>`), with
-`smoke-args` and the output required to contain `usage-grep`.
+Each AppImage is run as a file on Ubuntu, in a privileged container, because an
+AppImage mounts itself (FUSE) and maps its store (user namespaces), as a
+desktop allows and a default container does not.
 
-The extraction smoke (`lib.mkLinuxArtifactSmoke`) runs a program on the build
-machine, which already holds its store paths; it cannot see a package that
-does not install. This action can: it found a DEB whose archive carried the
-store's hard links between store paths, which `dpkg` refuses.
+The upgrade cases and the cases beside Nix make their packages and their Nix
+store with the runner's `nix`; `nix-cases: false` leaves them out and says so.
+
+The extraction smoke (`lib.mkLinuxArtifactSmoke`) does not run the programs of
+a DEB or an RPM, which only run installed. This action does.
 
 ## Use
 
@@ -37,4 +49,4 @@ The runner needs Docker (GitHub's hosted Ubuntu runners have it):
 are installed, for the data a product ships beside its commands.
 
 `artifacts` takes a subset of `appimage,deb,rpm`; `system-suffix`,
-`ubuntu-image` and `fedora-image` override the defaults.
+`debian-image`, `ubuntu-image` and `fedora-image` override the defaults.
