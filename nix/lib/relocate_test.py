@@ -246,21 +246,147 @@ class Refusals(Case):
                 c.put(f"{B}/file", f"{STORE}/{gone}/lib".encode())
                 self.refused(c, "points at nothing")
 
-    def test_a_link_whose_target_is_lost_in_rewriting(self):
-        # a folder of the package that is itself called like the store: the
-        # link to it is rewritten, the folder is not
-        for name in ("tx-view", "ckeri"):
-            with self.subTest(name=name):
-                c = self.closure(name)
-                inside = f"share{STORE}/{A}/data"
-                c.put(f"{B}/{inside}", b"x")
-                os.symlink(f"{STORE}/{B}/{inside}", c.opt / B / "link")
-                self.refused(c, "points at nothing")
-
     def test_a_link_that_leads_nowhere_in_the_store_is_no_refusal(self):
         c = self.closure("tx-view")
         os.symlink(f"{STORE}/{A}/absent", c.opt / B / "dangling")
         self.accepted(c)
+
+
+class Addresses(Case):
+    """An address that named something in the package still does, or the build
+    refuses; what only contains the letters of a store path is left alone."""
+
+    NAMES = ("tx-view", "cwt")
+
+    def moved(self, closure, name):
+        [folder] = (closure.root / "opt" / name).glob("*-program-2.0")
+        return folder
+
+    def there(self, closure, address):
+        """Whether address, read in the staged root, names something."""
+        return os.path.exists(f"{closure.root}{address}")
+
+    def inside(self, name):
+        c = self.closure(name)
+        c.put(f"{A}/config", b"ok")
+        inner = f"share{STORE}/{A}/config"
+        c.put(f"{B}/{inner}", b"real data")
+        return c, inner
+
+    def test_an_address_of_a_file_in_a_folder_called_like_the_store(self):
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                c, inner = self.inside(name)
+                c.put(f"{B}/settings", f"{STORE}/{B}/{inner}".encode())
+                self.accepted(c)
+                address = (self.moved(c, name) / "settings").read_text()
+                self.assertTrue(address.startswith("/opt/"), address)
+                self.assertTrue(address.endswith(inner), address)
+                self.assertTrue(self.there(c, address), address)
+
+    def test_a_link_into_a_folder_called_like_the_store(self):
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                c, inner = self.inside(name)
+                os.symlink(f"{STORE}/{B}/{inner}", c.opt / B / "absolute")
+                os.symlink(inner, c.opt / B / "relative")
+                self.accepted(c)
+                moved = self.moved(c, name)
+                target = os.readlink(moved / "absolute")
+                self.assertTrue(self.there(c, target), target)
+                self.assertTrue((moved / "relative").exists())
+
+    def test_what_only_contains_the_letters_is_not_changed(self):
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                c, inner = self.inside(name)
+                text = (
+                    f"https://example.org/nix/storefront\n"
+                    f"https://example.org/nix/store/{A}/config\n"
+                    f"/nix/storefront\n"
+                    f"{inner}\n"
+                ).encode()
+                c.put(f"{B}/notes", text)
+                self.accepted(c)
+                self.assertEqual(
+                    (self.moved(c, name) / "notes").read_bytes(), text
+                )
+
+    def test_addresses_however_they_are_introduced(self):
+        for before in (
+            b"", b" ", b"\x00", b"=", b":", b'"', b"#!", b"-L", b"-I",
+            b"-Wl,-rpath,", b"file://", b"/", b"/./", b"z\x00\x00\x00A",
+        ):
+            for name in self.NAMES:
+                with self.subTest(before=before, name=name):
+                    c = self.closure(name)
+                    c.put(f"{B}/x", before + f"{STORE}/{A}/bin/sh".encode())
+                    self.accepted(c)
+                    after = (self.moved(c, name) / "x").read_bytes()
+                    self.assertNotIn(b"/nix/store", after)
+
+    def test_a_path_going_on_from_an_unknown_one_is_refused(self):
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                c = self.closure(name)
+                c.put(f"{B}/conf", f"/usr/share{STORE}/{A}/bin/sh".encode())
+                run = self.refused(c, "a store path is left")
+                self.assertIn("conf", run.stderr)
+
+    def test_an_address_that_would_stop_naming_its_file_is_refused(self):
+        # it climbs out of one folder into another, whose name is shortened
+        c = self.closure("tx-view")
+        c.put(f"{B}/conf", f"{STORE}/{B}/../{A}/bin/sh".encode())
+        run = self.refused(c, "no longer names")
+        self.assertIn("conf", run.stderr)
+
+    def test_the_same_address_in_a_compressed_file_is_refused_too(self):
+        c = self.closure("tx-view")
+        data = f"{STORE}/{B}/../{A}/bin/sh".encode()
+        c.put(f"{B}/conf.gz", gzip.compress(data))
+        self.refused(c, "no longer names")
+
+
+class Archives(Case):
+    """A ZIP, wherever its first header sits, is never changed."""
+
+    LAUNCHER = b"#!/bin/sh\nexec true\n"
+
+    def behind_a_launcher(self, data, how):
+        out = io.BytesIO(self.LAUNCHER)
+        out.seek(0, io.SEEK_END)
+        with zipfile.ZipFile(out, "a", how) as z:
+            z.writestr("config.txt", data)
+        return out.getvalue()
+
+    def test_a_store_path_in_one_behind_a_launcher_is_refused(self):
+        for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for name in ("tx-view", "cwt"):
+                with self.subTest(how=how, name=name):
+                    c = self.closure(name)
+                    data = f"{STORE}/{A}/bin/sh".encode()
+                    c.put(f"{B}/app.pyz", self.behind_a_launcher(data, how))
+                    run = self.refused(c, "a store path is left")
+                    self.assertIn("app.pyz", run.stderr)
+
+    def test_one_without_a_store_path_is_left_as_it_was(self):
+        for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with self.subTest(how=how):
+                c = self.closure("cwt")
+                data = self.behind_a_launcher(b"nothing here", how)
+                c.put(f"{B}/app.pyz", data)
+                self.accepted(c)
+                [after] = c.opt.glob("*/app.pyz")
+                self.assertEqual(after.read_bytes(), data)
+
+    def test_one_that_does_not_pass_its_checksums_is_refused(self):
+        c = self.closure("tx-view")
+        data = bytearray(zipped(b"0123456789" * 8))
+        at = data.index(b"PK\x01\x02") - 4
+        data[at] ^= 0xFF
+        c.put(f"{B}/broken.zip", bytes(data))
+        run = self.refused(c, "cannot be read")
+        self.assertIn("broken.zip", run.stderr)
 
 
 class NotWhatItSeems(Case):

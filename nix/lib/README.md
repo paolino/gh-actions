@@ -68,12 +68,21 @@ From six characters on, `37 - length` characters of the 32 of the store hash
 stay: 17 for a name of 20, 12 (60 bits) for one of 25. A longer name is
 refused. Each package has its own folder, so two packages share no file.
 
+An address is rewritten where it begins a path of its own. One that goes on
+from a longer path or from a URL is left as it is when the URL, or a folder of
+the package laid out like the store, says what it is.
+
 The build refuses: a store path left in any file, compressed and archive files
-included; two store paths that become one name; a rewritten path or link that
-leads nowhere in the package. It lists, and lets pass, the files that name
-`/nix/store` with no hash after it (in its log and in
-`<package name>.store-named-alone` of `closurePackages`). Archives (zip, jar)
-are read and never rewritten.
+included, among them one that goes on from a path nothing accounts for; two
+store paths that become one name; an address, rewritten path or link that
+named something in the package and no longer does; an archive that does not
+read back. It lists, and lets pass, the files that name `/nix/store` with no
+hash after it (in its log and in `<package name>.store-named-alone` of
+`closurePackages`). Archives (zip, jar, wherever their first header sits) are
+read and never rewritten.
+
+Known limit: a gzip whose contents carry a checksum of themselves no longer
+matches it once a path inside was rewritten.
 
 The commands are linked into `/usr/bin`. With one command the installed package
 is called as the program's store folder is (`cwt-stamped` for a derivation of
