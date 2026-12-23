@@ -87,6 +87,10 @@ with is not looked into: name the file to the maintainers of this packaging.
 Known limit: a gzip whose contents carry a checksum of themselves no longer
 matches it once a path inside was rewritten.
 
+Known limit: a compressed file that is not a ZIP and opens with a zstd
+skippable frame, as `pzstd` writes them, is not unpacked: a store path inside
+it is neither rewritten nor refused.
+
 The commands are linked into `/usr/bin`. With one command the installed package
 is called as the program's store folder is (`cwt-stamped` for a derivation of
 that name); with several it is called `executableName`. The installed version is
