@@ -56,6 +56,35 @@ for untested in two.AppImage other.deb "two-1.2.3-aarch64-linux.rpm"; do
   refused "an untested $untested" run record "$tmp/built" "$tmp/record"
   [ ! -s "$tmp/record" ] || bad "an untested $untested leaves a record"
 done
+# a build holds what is known and nothing else, even if its checksum file names
+# the rest: a package by another spelling, or a file of another kind
+listed() {
+  (cd "$tmp/built" && sha256sum -- "$1" >>"$base.SHA256SUMS")
+}
+for unknown in extra.DEB extra.deb. extra.RPM notes.txt two.tar.gz "two-1.2.4-x86_64-linux-musl.tar.gz"; do
+  fresh
+  echo untested >"$tmp/built/$unknown"
+  listed "$unknown"
+  refused "a file called $unknown" run record "$tmp/built" "$tmp/record"
+  [ ! -s "$tmp/record" ] || bad "a file called $unknown leaves a record"
+done
+# a copy of a tested file keeps its ending
+for copy in extra.DEB extra.deb. copy.tar.gz; do
+  fresh
+  cp "$tmp/built/$base.deb" "$tmp/built/$copy"
+  refused "a copy of the DEB called $copy" run record "$tmp/built" "$tmp/record"
+done
+fresh
+cp "$tmp/built/$base.deb" "$tmp/built/two.AppImage"
+refused "a copy of the DEB called as an AppImage" run record "$tmp/built" "$tmp/record"
+fresh
+cp "$tmp/built/$base.deb" "$tmp/built/two.deb"
+cp "$tmp/built/$base.rpm" "$tmp/built/two.rpm"
+(cd "$tmp/built" && sha256sum -- "$base.deb" >SHA256SUMS)
+run record "$tmp/built" "$tmp/record" ||
+  bad "fixed-name copies and a file called SHA256SUMS are refused: $(cat "$tmp/log")"
+echo "$(printf 0%.0s {1..64})  $base.deb" >"$tmp/built/SHA256SUMS"
+refused "a SHA256SUMS that names other bytes" run record "$tmp/built" "$tmp/record"
 fresh
 rm "$tmp/built/$base.rpm"
 refused "a build without an RPM" run record "$tmp/built" "$tmp/record"

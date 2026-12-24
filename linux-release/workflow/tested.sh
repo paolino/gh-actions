@@ -4,8 +4,10 @@
 #
 # usage: tested.sh version DIR        the version in the name of the DEB
 #        tested.sh record DIR RECORD  checksums of every file of DIR, refused if
-#                                     the install test would not run one of the
-#                                     DEB, RPM and AppImage files in it
+#                                     DIR holds anything but the DEB, RPM and
+#                                     AppImage files the install test runs,
+#                                     copies of them, the static tarball and
+#                                     checksum files
 #        tested.sh verify DIR RECORD  DIR holds the recorded files, the same
 #                                     bytes, and no other
 #
@@ -58,11 +60,23 @@ record_of() {
   done <<<"$names"
 }
 
+# copy_of_one DIR NAME FILE...: NAME has the bytes of one of the FILEs that has
+# its ending
+copy_of_one() {
+  local dir=$1 name=$2 file sum
+  shift 2
+  sum=$(sum_of "$dir/$name")
+  for file in "$@"; do
+    [ "${file##*.}" != "${name##*.}" ] || [ "$(sum_of "$dir/$file")" != "$sum" ] || return 0
+  done
+  return 1
+}
+
 record() {
-  local dir=$1 out=$2 version command name sums file
+  local dir=$1 out=$2 version command name names sums
   local -a commands run
   rm -f "$out"
-  files "$dir" >/dev/null
+  names=$(files "$dir")
   version=$(version_in "$dir")
   IFS=, read -ra commands <<<"${COMMANDS:-$NAME}"
   # what the install test installs or runs
@@ -70,22 +84,26 @@ record() {
   for command in "${commands[@]}"; do
     run+=("$command-$version-$SYSTEM.AppImage")
   done
-  sums=""
   for name in "${run[@]}"; do
     [ -f "$dir/$name" ] || fail "no $name in the build"
-    sums+=" $(sum_of "$dir/$name")"
   done
-  # any other package or AppImage has to be a copy of one of those
-  for file in "$dir"/*.deb "$dir"/*.rpm "$dir"/*.AppImage; do
-    case "$sums " in
-      *" $(sum_of "$file") "*) ;;
-      *) fail "${file##*/} is not one of the files the install test runs, nor a copy of one" ;;
+  # a build holds only what is known here: those files, a copy of one of them
+  # under another name with the same ending, the static tarball of the program,
+  # and checksum files. Anything else would be published without having run
+  while IFS= read -r name; do
+    case $name in
+      "$NAME-$version-$SYSTEM-musl.tar.gz") ;;
+      SHA256SUMS | *.SHA256SUMS)
+        (cd "$dir" && sha256sum --quiet --check --strict "$name") >/dev/null 2>&1 ||
+          fail "the files are not the ones $name names"
+        ;;
+      *.deb | *.rpm | *.AppImage)
+        copy_of_one "$dir" "$name" "${run[@]}" ||
+          fail "$name is not one of the files the install test runs, nor a copy of one with the same ending"
+        ;;
+      *) fail "$name is not a file a build may hold" ;;
     esac
-  done
-  for file in "$dir"/*.SHA256SUMS; do
-    (cd "$dir" && sha256sum --quiet --check --strict "${file##*/}") >/dev/null 2>&1 ||
-      fail "the files are not the ones ${file##*/} names"
-  done
+  done <<<"$names"
   sums=$(record_of "$dir")
   printf '%s\n' "$sums" >"$out"
 }
