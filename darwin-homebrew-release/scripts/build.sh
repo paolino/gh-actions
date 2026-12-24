@@ -4,6 +4,14 @@ set -euo pipefail
 mode="${INPUT_MODE:-}"
 tag="${INPUT_TAG:-}"
 
+case "${INPUT_MAKE_LATEST-yes}" in
+  yes | no) ;;
+  *)
+    echo "make-latest is yes or no, not [${INPUT_MAKE_LATEST}]" >&2
+    exit 1
+    ;;
+esac
+
 case "$mode" in
   release)
     if [ -z "$tag" ]; then

@@ -5,7 +5,7 @@
 # (dev-linux mode), and compares the checksum GitHub shows for each file with
 # the tested one. Nothing is written until every build is checked.
 #
-# Reads INPUT_MODE, INPUT_TAG, INPUT_TITLE, BUILDS (the matrix), FILES (the
+# Reads INPUT_MODE, INPUT_TAG, INPUT_TITLE, INPUT_MAKE_LATEST, BUILDS (the matrix), FILES (the
 # folder the workflow artifacts were downloaded into), NOTES (the release notes,
 # a file), GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_REF and GH_TOKEN. Needs gh and
 # jq.
@@ -96,6 +96,7 @@ for tag in "${tags[@]}"; do
     [ -n "$title" ] || title="${repo#*/} $tag"
     notes="${NOTES:?}"
     flags=(--verify-tag)
+    [ "${INPUT_MAKE_LATEST:-}" != no ] || flags+=(--latest=false)
   else
     title="${program_of[$tag]} dev Linux bundles"
     notes="$work/$slot.notes"

@@ -85,6 +85,7 @@ case "$1 $2" in
         --title) printf '%s\n' "$2" >"$state/title-$tag"; shift 2 ;;
         --notes-file) cp "$2" "$state/notes-$tag"; shift 2 ;;
         --prerelease) : >"$state/prerelease-$tag"; shift ;;
+        --latest=false) : >"$state/not-latest-$tag"; shift ;;
         --verify-tag) [ -e "$state/refs/$tag" ] || { echo "gh: no tag $tag" >&2; exit 1; }; shift ;;
         --clobber) shift ;;
         -*) unknown "$verb $1" ;;
@@ -170,6 +171,22 @@ publish || bad "a release is not published: $(cat "$tmp/log")"
 [ "$(count_of 'release create')" -eq 1 ] || bad "the release is not made once"
 [ "$(cat "$tmp/github/notes-v1.2.3" 2>/dev/null)" = "the notes" ] || bad "not the notes handed over"
 [ "$(cat "$tmp/github/title-v1.2.3" 2>/dev/null)" = "tool v1.2.3" ] || bad "not the default title"
+
+# "latest": nothing is said to GitHub unless the caller says no
+for said in "" INPUT_MAKE_LATEST=yes; do
+  fresh
+  # shellcheck disable=SC2086
+  publish $said || bad "a release is not published [$said]: $(cat "$tmp/log")"
+  grep -q -E '^release create v1\.2\.3 --repo owner/tool --title tool v1\.2\.3 --notes-file [^ ]+ --verify-tag$' "$tmp/github/calls" ||
+    bad "the release is made by another command than before [$said]: $(grep '^release create' "$tmp/github/calls")"
+done
+fresh
+publish INPUT_MAKE_LATEST=no || bad "a release that must not be latest is not published: $(cat "$tmp/log")"
+[ -e "$tmp/github/not-latest-v1.2.3" ] || bad "make-latest no: the release is made without --latest=false"
+fresh
+release_with 7 v1.2.3
+publish INPUT_MAKE_LATEST=no || bad "files are not attached with make-latest no: $(cat "$tmp/log")"
+! grep -q -E '^release (create|edit) ' "$tmp/github/calls" || bad "make-latest no edits a release that exists"
 
 # shellcheck disable=SC2016
 fresh

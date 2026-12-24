@@ -53,6 +53,11 @@ on:
         required: false
         type: string
         default: ""
+      make-latest:
+        description: "yes or no. no creates a new release with --latest=false"
+        required: false
+        type: string
+        default: "yes"
     secrets:
       CACHIX_AUTH_TOKEN:
         required: false
@@ -100,6 +105,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_VERSION_COMMAND: ${{ inputs.version-command }}
+          INPUT_MAKE_LATEST: ${{ inputs.make-latest }}
           EVENT_NAME: ${{ github.event_name }}
         run: bash .dev-assets/linux-release/workflow/check-call.sh
 
@@ -290,6 +296,7 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_TITLE: ${{ inputs.release-title }}
+          INPUT_MAKE_LATEST: ${{ inputs.make-latest }}
           BUILDS: ${{ needs.check.outputs.builds }}
           FILES: files
           NOTES: files/linux-packages-notes/notes.md

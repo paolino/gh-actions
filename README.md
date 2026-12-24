@@ -124,7 +124,12 @@ Each entry of `programs`:
 | `dev-tag` | tag of the development release; starts with `dev-` |
 
 Other inputs: `systems` (default: `x86_64-linux` on `ubuntu-latest`),
-`release-title` (default: repository name and tag).
+`release-title` (default: repository name and tag), `make-latest` (`yes` or
+`no`, default `yes`).
+
+A repository that also releases an older line sets `make-latest: "no"` there,
+so that release is created with `--latest=false`. A release that exists is not
+edited, so set it in the macOS action of the same tag too.
 
 When files are published:
 

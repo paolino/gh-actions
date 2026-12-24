@@ -236,6 +236,7 @@ the caller:
 | `release-check-command` | empty | no | Release validation command. Runs in `release` mode before building with `TAG` exported. |
 | `release-notes-command` | empty | no | Command that writes release notes to stdout with `TAG` exported. Used when creating/editing release assets. |
 | `release-title` | `<repo> <tag>` | no | GitHub release title in release mode. |
+| `make-latest` | `yes` | no | `yes` or `no`. `no` creates a new release with `--latest=false`, for a release of an older line; an existing release is not edited, so set it in the Linux workflow of the same tag too. |
 | `dev-release-title` | `<repo> dev Homebrew` | no | GitHub release title in dev mode. |
 | `upload-artifact` | `true` | no | Upload generated tarball and formula as a workflow artifact. |
 | `retention-days` | `30` | no | Workflow artifact retention period. |

@@ -5,7 +5,7 @@
 #   publish  yes or no, as decide.sh says
 #
 # Reads INPUT_PROGRAMS, INPUT_SYSTEMS, INPUT_MODE, INPUT_TAG, INPUT_PUBLISH,
-# INPUT_VERSION_COMMAND and EVENT_NAME. Needs jq.
+# INPUT_VERSION_COMMAND, INPUT_MAKE_LATEST and EVENT_NAME. Needs jq.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
@@ -27,6 +27,10 @@ case "$mode" in
   *) fail "mode is release or dev-linux, not [$mode]" ;;
 esac
 [ -n "${INPUT_VERSION_COMMAND:-}" ] || fail "no version-command"
+case "${INPUT_MAKE_LATEST-yes}" in
+  yes | no) ;;
+  *) fail "make-latest is yes or no, not [$INPUT_MAKE_LATEST]" ;;
+esac
 
 publish=$(bash "$here/decide.sh" wanted "${EVENT_NAME:-}" "$mode" "${INPUT_PUBLISH:-}")
 

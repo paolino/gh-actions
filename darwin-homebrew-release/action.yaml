@@ -88,6 +88,10 @@ inputs:
     description: "GitHub release title for release mode; defaults to '<repo> <tag>'"
     required: false
     default: ""
+  make-latest:
+    description: "yes or no. no creates a new release with --latest=false; an existing release is not edited"
+    required: false
+    default: "yes"
   dev-release-title:
     description: "GitHub release title for dev Homebrew mode"
     required: false
@@ -140,6 +144,7 @@ runs:
         INPUT_DEV_ARTIFACT_NAME: ${{ inputs.dev-artifact-name }}
         INPUT_TARBALL_PATTERN: ${{ inputs.tarball-pattern }}
         INPUT_RELEASE_CHECK_COMMAND: ${{ inputs.release-check-command }}
+        INPUT_MAKE_LATEST: ${{ inputs.make-latest }}
       run: bash "$ACTION_PATH/scripts/build.sh"
 
     - name: Smoke-test Darwin tarball
@@ -185,6 +190,7 @@ runs:
         INPUT_TARBALL: ${{ steps.build.outputs.tarball }}
         INPUT_RELEASE_NOTES_COMMAND: ${{ inputs.release-notes-command }}
         INPUT_RELEASE_TITLE: ${{ inputs.release-title }}
+        INPUT_MAKE_LATEST: ${{ inputs.make-latest }}
         GITHUB_REPOSITORY_NAME: ${{ github.event.repository.name }}
       run: bash "$ACTION_PATH/scripts/publish-release.sh"
 

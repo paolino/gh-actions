@@ -19,9 +19,13 @@ else
   printf "Release %s\n" "$tag" > "$notes"
 fi
 
+latest=()
+[ "${INPUT_MAKE_LATEST:-}" != no ] || latest=(--latest=false)
+
 gh release view "$tag" >/dev/null 2>&1 \
   || gh release create "$tag" \
     --title "$title" \
     --notes-file "$notes" \
+    ${latest[@]+"${latest[@]}"} \
   || gh release view "$tag" >/dev/null
 gh release upload "$tag" "$INPUT_TARBALL" --clobber

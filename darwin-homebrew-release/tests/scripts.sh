@@ -64,4 +64,62 @@ expect_fail other-bytes env PATH="$tmp/shim:$PATH" PUBLISHED="$tmp/flat.tar.gz" 
   INPUT_TARBALL="$tmp/nested.tar.gz" INPUT_ASSET=product-1.0.tar.gz bash "$scripts/check-published-asset.sh"
 expect_fail no-tag env PATH="$tmp/shim:$PATH" PUBLISHED="$tmp/nested.tar.gz" INPUT_TAG= \
   INPUT_TARBALL="$tmp/nested.tar.gz" INPUT_ASSET=product-1.0.tar.gz bash "$scripts/check-published-asset.sh"
+# the release: a gh that has no release unless RELEASE_EXISTS, and notes calls
+cat >"$tmp/shim/gh" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$CALLS"
+[ "$1 $2" != "release view" ] || [ -n "${RELEASE_EXISTS:-}" ]
+SHIM
+publish_release() {
+  : >"$tmp/calls"
+  env PATH="$tmp/shim:$PATH" CALLS="$tmp/calls" INPUT_TAG=v1.0 INPUT_TARBALL="$tmp/nested.tar.gz" \
+    GITHUB_REPOSITORY_NAME=product "$@" bash "$scripts/publish-release.sh"
+}
+created() {
+  grep '^release create ' "$tmp/calls" || true
+}
+for said in INPUT_MAKE_LATEST= INPUT_MAKE_LATEST=yes; do
+  publish_release "$said"
+  created | grep -q -E '^release create v1\.0 --title product v1\.0 --notes-file [^ ]+$' || {
+    echo "$said: the release is made by another command than before: $(created)" >&2
+    exit 1
+  }
+done
+publish_release INPUT_MAKE_LATEST=no
+created | grep -q -E ' --latest=false$' || {
+  echo "make-latest no: the release is made without --latest=false: $(created)" >&2
+  exit 1
+}
+publish_release INPUT_MAKE_LATEST=no RELEASE_EXISTS=1
+if grep -q -E '^release (create|edit) ' "$tmp/calls"; then
+  echo "make-latest no: a release that exists is made again or edited" >&2
+  exit 1
+fi
+
+# a value that is neither yes nor no stops before the build
+cat >"$tmp/shim/nix" <<'SHIM'
+#!/usr/bin/env bash
+: >"$NIX_STARTED"
+exit 1
+SHIM
+chmod +x "$tmp/shim/nix"
+for said in false No ""; do
+  rm -f "$tmp/nix-started"
+  expect_fail "make-latest-$said" env PATH="$tmp/shim:$PATH" NIX_STARTED="$tmp/nix-started" INPUT_MODE=release \
+    INPUT_TAG=v1.0 INPUT_MAKE_LATEST="$said" INPUT_RELEASE_PACKAGE=p INPUT_DEV_PACKAGE=p \
+    INPUT_RELEASE_FORMULA=f.rb INPUT_DEV_FORMULA=f.rb INPUT_RELEASE_ARTIFACT_NAME=a INPUT_DEV_ARTIFACT_NAME=a \
+    INPUT_TARBALL_PATTERN='*' GITHUB_OUTPUT="$tmp/output" bash "$scripts/build.sh"
+  if [ -e "$tmp/nix-started" ] || ! grep -q 'make-latest' "$tmp/make-latest-$said.out"; then
+    echo "make-latest [$said]: not refused before the build" >&2
+    exit 1
+  fi
+done
+
+# the setting reaches both scripts of the action
+passed=$(grep -c -F 'INPUT_MAKE_LATEST: ${{ inputs.make-latest }}' "$repo_root/darwin-homebrew-release/action.yaml" || true)
+[ "$passed" -eq 2 ] || {
+  echo "make-latest reaches $passed of the two scripts of the action" >&2
+  exit 1
+}
 echo "darwin-homebrew-release scripts: OK"

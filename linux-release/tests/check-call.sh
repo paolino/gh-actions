@@ -51,6 +51,9 @@ holds '.[0] | .commands == "" and ."smoke-args" == "" and ."expect-files" == "" 
   "a field left out is not empty"
 [ ! -e "$tmp/pwned" ] || bad "a value of a program ran as a command"
 [ "$(output publish)" = yes ] || bad "a release from a tag push does not publish"
+for said in yes no; do
+  call INPUT_MAKE_LATEST=$said || bad "make-latest $said is refused: $(cat "$tmp/log")"
+done
 call EVENT_NAME=pull_request || bad "a pull request call is refused"
 [ "$(output publish)" = no ] || bad "a pull request publishes"
 call INPUT_PUBLISH=false || bad "a call without publishing is refused"
@@ -96,6 +99,9 @@ refused "one system twice" INPUT_SYSTEMS='[{"system":"x86_64-linux","runner":"a"
 refused "an unknown mode" INPUT_MODE=other
 refused "a release without a tag" INPUT_TAG=
 refused "a tag with a space" INPUT_TAG='v1 2'
+for said in "" false true No "no "; do
+  refused "make-latest [$said]" INPUT_MAKE_LATEST="$said"
+done
 refused "no version command" INPUT_VERSION_COMMAND=
 refused "a development call without a development output" INPUT_MODE=dev-linux \
   INPUT_PROGRAMS="$(one 'del(."dev-output")')"

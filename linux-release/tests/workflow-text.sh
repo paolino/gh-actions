@@ -53,6 +53,14 @@ is '.jobs.install.steps[] | select(.with.path == ".dev-assets") | [.with.reposit
   '["${{ job.workflow_repository }}","${{ job.workflow_sha }}"]' \
   "the install test is not the one of the workflow's commit"
 
+# a setting that does not reach its script would be accepted and do nothing
+for script in check-call publish; do
+  is ".jobs[].steps[] | select(.run // \"\" | test(\"workflow/${script}[.]sh\$\")) | .env.INPUT_MAKE_LATEST" \
+    '"${{ inputs.make-latest }}"' "make-latest does not reach $script.sh"
+done
+is '.on.workflow_call.inputs.make-latest | [.type, .default, .required]' '["string","yes",false]' \
+  "make-latest is not an optional string that says yes"
+
 [ "$wrong" -eq 0 ] || {
   echo "workflow-text: FAIL $wrong findings" >&2
   exit 1
