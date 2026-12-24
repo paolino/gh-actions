@@ -66,7 +66,7 @@ USES = re.compile(
     r"""^[ \t]*(?:-[ \t]+)?uses:[ \t]*["']?%s(?:/([^@\s"'#]*))?@([^\s"'#]+)"""
     % SHARED, re.IGNORECASE | re.MULTILINE)
 FLAKE_URL = re.compile(
-    r'^[^#\n]*\burl[ \t]*=[ \t]*"github:%s(?:/([^"?#]+))?(?:\?[^"#]*)?"'
+    r'^[^#\n]*\burl[ \t]*=[ \t]*"github:%s(?:/([^"?#]+))?(?:\?([^"#]*))?"'
     % SHARED, re.IGNORECASE | re.MULTILINE)
 FILE_BYTES = 5_000_000
 PINS_BYTES = 40_000
@@ -662,23 +662,41 @@ def locked_inputs(content):
     found = []
     for name, value in nodes[root].get("inputs", {}).items():
         locked = nodes[node_of(value)].get("locked", {})
-        if is_shared(locked):
+        # with `dir`, another flake of the same repository, not this one
+        if is_shared(locked) and not locked.get("dir"):
             found.append((name, locked["rev"]))
     return found
+
+
+def file_paths(github, repo):
+    """The files of a project's default branch that a pin can be in."""
+    base = "/repos/%s/git/trees/" % urllib.parse.quote(repo)
+    tree = github.one(base + "HEAD?recursive=1")
+    if not tree["truncated"]:
+        return [e["path"] for e in tree["tree"] if e["type"] == "blob"]
+    # too long to be listed whole: the root, then down to the workflows
+    paths, sha, above = [], "HEAD", ""
+    for folder in (".github", "workflows", None):
+        tree = github.one(base + sha)
+        if tree["truncated"]:
+            raise Failed("its list of files is cut short")
+        paths += [above + e["path"] for e in tree["tree"] if e["type"] == "blob"]
+        below = [e["sha"] for e in tree["tree"]
+                 if e["type"] == "tree" and e["path"] == folder]
+        if not below:
+            break
+        sha, above = below[0], above + folder + "/"
+    return paths
 
 
 def project_pins(github, raw_base, repo, wait):
     """(where, ref, whether it is the packaging) for each pin of a project."""
     try:
-        tree = github.one("/repos/%s/git/trees/HEAD?recursive=1"
-                          % urllib.parse.quote(repo))
+        files = file_paths(github, repo)
     except Failed as failed:
         if getattr(failed.__cause__, "code", None) == 409:
             return []  # an empty repository
         raise
-    if tree["truncated"]:
-        raise Failed("its list of files is cut short")
-    files = [entry["path"] for entry in tree["tree"] if entry["type"] == "blob"]
 
     def read(path):
         return raw_file(raw_base, repo, path, wait)
@@ -688,8 +706,11 @@ def project_pins(github, raw_base, repo, wait):
         pins = [("flake.lock input " + name, rev, True)
                 for name, rev in locked_inputs(read("flake.lock"))]
     if not pins and "flake.nix" in files:
-        pins = [("flake.nix input", ref or None, True)
-                for ref in FLAKE_URL.findall(read("flake.nix"))]
+        for ref, query in FLAKE_URL.findall(read("flake.nix")):
+            asked = urllib.parse.parse_qs(query)
+            if "dir" not in asked:
+                ref = ref or (asked.get("rev") or asked.get("ref") or [None])[0]
+                pins.append(("flake.nix input", ref, True))
     for path in files:
         if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
             pins += [("%s uses %s" % (path, part or "the root"), ref,

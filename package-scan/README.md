@@ -55,7 +55,8 @@ list is for information: it makes nothing red and opens no issue.
 It reads the default branch of each project: the flake's own inputs in
 `flake.lock` (in `flake.nix` when nothing is locked), and every
 `uses: paolino/dev-assets/...@` in its workflows. A tag counts as the commit it
-names. A moving name such as `main` is listed, as such, only for a flake input
+names. Another flake kept in the same repository (`?dir=...`) is not a pin of
+the packaging. A moving name such as `main` is listed, as such, only for a flake input
 and for `linux-release`, `linux-install-test` and the shared workflow. A project
 that cannot be read is named in the list.
 
