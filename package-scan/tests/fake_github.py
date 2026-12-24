@@ -1,4 +1,4 @@
-"""A small local GitHub: repositories, releases, assets and issues.
+"""A small local GitHub: repositories, releases, assets, files and issues.
 
 Every list is served in short pages with a Link header, whatever the client
 asks for. Every request is recorded, so a test can tell what was written.
@@ -8,10 +8,13 @@ import json
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 BOT = "github-actions[bot]"
 BODY_LIMIT = 65536
+SHARED = "paolino/dev-assets"
+PACKAGING = ("nix/lib", "linux-release", "linux-install-test",
+             ".github/workflows/linux-packages.yml")
 
 
 class Asset:
@@ -39,6 +42,13 @@ class World:
         self.failures = []  # [path regex, status, times left, method]
         self.log = []  # (method, path, had Authorization)
         self.ranges = []  # the Range of every download
+        self.files = {}  # {name: {path: bytes}} of the default branch
+        self.cut_trees = set()  # repositories whose file list is cut short
+        # the history of the shared repository, oldest first, the newest
+        # change of each part of its packaging and its tags
+        self.history = ["1" * 40]
+        self.newest = {path: "1" * 40 for path in PACKAGING}
+        self.tags = []  # (name, sha)
         self.lock = threading.Lock()
 
     def add_issue(self, body, user=BOT, state="open", title="kept",
@@ -153,6 +163,17 @@ class Handler(BaseHTTPRequestHandler):
             self.paged([{"name": name, "private": False,
                          "fork": n % 2 == 1, "archived": n % 3 == 1}
                         for n, name in enumerate(world.repos)])
+        elif self.command == "GET" and parts[0] == "raw":
+            self.raw(parts[2], unquote("/".join(parts[4:])))
+        elif self.command == "GET" \
+                and path.startswith("/repos/%s/" % SHARED):
+            self.shared(parts[3:])
+        elif self.command == "GET" and parts[0] == "repos" \
+                and parts[1] == world.owner and parts[3:5] == ["git", "trees"]:
+            found = world.files.get(parts[2], {})
+            self.reply(200, {"tree": [{"path": p, "type": "blob"}
+                                      for p in found],
+                             "truncated": parts[2] in world.cut_trees})
         elif path.startswith("/repos/%s/issues" % world.issue_repo):
             self.issue(parts, body)
         elif self.command == "GET" and parts[0] == "repos" \
@@ -165,6 +186,40 @@ class Handler(BaseHTTPRequestHandler):
                 index = int(parts[4]) - 1
                 self.paged([self.asset_json(repo, index, n) for n in
                             range(len(world.repos[repo][index][1]))])
+        else:
+            self.reply(404, {"message": "Not Found"})
+
+    def raw(self, repo, path):
+        data = self.world.files.get(repo, {}).get(path)
+        if data is None:
+            self.reply(404, {"message": "Not Found"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def shared(self, parts):
+        world = self.world
+        query = parse_qs(urlsplit(self.path).query)
+        if parts == ["commits"]:
+            sha = world.newest[query["path"][0]]
+            date = "2026-01-%02dT00:00:00Z" % (world.history.index(sha) + 1)
+            # one of many: a client that follows the pages asks for too much
+            self.reply(200, [{"sha": sha,
+                              "commit": {"committer": {"date": date}}}],
+                       [("Link", '<%s/no-more>; rel="next"' % self.base)])
+        elif parts == ["tags"]:
+            self.paged([{"name": name, "commit": {"sha": sha}}
+                        for name, sha in world.tags])
+        elif len(parts) == 2 and parts[0] == "compare":
+            base, head = parts[1].split("...")
+            if base not in world.history or head not in world.history:
+                self.reply(404, {"message": "Not Found"})
+                return
+            apart = world.history.index(head) - world.history.index(base)
+            self.reply(200, {"status": "ahead" if apart > 0 else
+                             "behind" if apart < 0 else "identical"})
         else:
             self.reply(404, {"message": "Not Found"})
 

@@ -7,6 +7,7 @@ here, with nothing taken from the scan itself.
 
 import gzip
 import io
+import json
 import lzma
 import os
 import pwd
@@ -208,7 +209,8 @@ class Case(unittest.TestCase):
         if issue:
             command += ["--issue-repo", world.issue_repo]
         env = dict(os.environ, GH_TOKEN=TOKEN,
-                   GITHUB_API_URL="http://127.0.0.1:%d" % port)
+                   GITHUB_API_URL="http://127.0.0.1:%d" % port,
+                   GITHUB_RAW_URL="http://127.0.0.1:%d/raw" % port)
         done = subprocess.run(command, capture_output=True, env=env,
                               cwd=here, timeout=240)
         out = done.stdout.decode() + done.stderr.decode()
@@ -792,6 +794,183 @@ class OneIssueKept(Case):
         code, _, out = self.scan(world, "--rehearse")
         self.assertEqual(code, 2, out)
         self.assertIn("could not be written", out)
+
+
+OLD, TAGGED, BETWEEN, CHANGE, LATER = (c * 40 for c in "abcde")
+
+
+def lock(rev, root=None, nodes=None):
+    """A flake.lock whose root input dev-assets is locked at rev."""
+    held = {"root": {"inputs": root or {"dev-assets": "shared"}},
+            "shared": {"locked": {"type": "github", "owner": "paolino",
+                                  "repo": "dev-assets", "rev": rev}}}
+    held.update(nodes or {})
+    return json.dumps({"nodes": held, "root": "root"}).encode()
+
+
+def uses(*pins):
+    return ("jobs:\n  a:\n    steps:\n" + "".join(
+        "      - uses: paolino/dev-assets/%s\n" % pin for pin in pins)
+    ).encode()
+
+
+def pins(report):
+    head = "## Pins of paolino/dev-assets"
+    assert head in report, report
+    return report[report.index(head):]
+
+
+class OutdatedPins(Case):
+    def projects(self, files, open_package=False):
+        repos = {name: [] for name in files}
+        repos["tool"] = [("v1", [Asset("made.deb", deb(
+            OPEN_DEB if open_package else CLOSED_DEB))])]
+        world = self.world(repos=repos)
+        world.files = files
+        world.history = [OLD, TAGGED, BETWEEN, CHANGE, LATER]
+        world.newest = {"nix/lib": CHANGE, "linux-release": BETWEEN,
+                        "linux-install-test": TAGGED,
+                        ".github/workflows/linux-packages.yml": CHANGE}
+        world.tags = [("v0.1.0", TAGGED), ("new", LATER)]
+        return world
+
+    def listed(self, world, code=0):
+        got, report, out = self.scan(world)
+        self.assertEqual(got, code, out)
+        return pins(report)
+
+    def test_old_pins_are_listed_and_current_ones_are_not(self):
+        ci = ".github/workflows/ci.yml"
+        world = self.projects({
+            "current": {"flake.lock": lock(LATER),
+                        ci: uses("linux-release@" + CHANGE,
+                                 "setup-nix@new")},
+            "stale": {"flake.lock": lock(OLD),
+                      ci: uses("setup-nix@" + BETWEEN)},
+            "tagged": {".github/workflows/release.yaml":
+                       uses("linux-release@v0.1.0")},
+        })
+        found = self.listed(world)
+        self.assertIn("acme/stale: flake.lock input dev-assets at aaaaaaa\n",
+                      found)
+        self.assertIn("acme/stale: %s uses setup-nix at ccccccc\n" % ci, found)
+        self.assertIn("acme/tagged: .github/workflows/release.yaml uses "
+                      "linux-release at v0.1.0 (bbbbbbb)\n", found)
+        self.assertNotIn("acme/current", found)
+        self.assertEqual(world.writes(), [])
+
+    def test_a_pin_older_than_one_part_is_old(self):
+        # newer than the install test and the action, older than nix/lib
+        world = self.projects({"partly": {"flake.lock": lock(BETWEEN)}})
+        self.assertIn("acme/partly: flake.lock input dev-assets at ccccccc\n",
+                      self.listed(world))
+
+    def test_a_moving_name_counts_for_the_packaging_only(self):
+        ci = ".github/workflows/ci.yml"
+        world = self.projects({
+            "moving": {ci: uses("linux-release@main",
+                                "linux-install-test@main",
+                                ".github/workflows/linux-packages.yml@main",
+                                "static-preview@main", "setup-nix@main")
+                       + b"      # - uses: paolino/dev-assets/linux-release@x\n",
+                       "flake.nix": b'x.url = "github:paolino/dev-assets";\n'},
+            "quiet": {ci: uses("static-preview@main"),
+                      "flake.nix": b"nix run github:paolino/dev-assets#graph\n"},
+        })
+        found = self.listed(world)
+        for part in ("linux-release", "linux-install-test",
+                     ".github/workflows/linux-packages.yml"):
+            self.assertIn("acme/moving: %s uses %s at main, a moving name\n"
+                          % (ci, part), found)
+        self.assertIn("acme/moving: flake.nix input at the default branch, "
+                      "a moving name\n", found)
+        self.assertEqual(found.count("acme/"), 4, found)
+
+    def test_only_the_projects_own_inputs_count(self):
+        other = {"inputs": {"dev-assets": "shared"}}
+        world = self.projects({
+            "transitive": {"flake.lock": lock(
+                OLD, root={"other": "other"}, nodes={"other": other})},
+            "follows": {"flake.lock": lock(
+                OLD, root={"other": "other",
+                           "mine": ["other", "dev-assets"]},
+                nodes={"other": other})},
+        })
+        found = self.listed(world)
+        self.assertIn("acme/follows: flake.lock input mine at aaaaaaa\n",
+                      found)
+        self.assertNotIn("acme/transitive", found)
+
+    def test_an_unknown_commit_is_listed(self):
+        world = self.projects({"odd": {"flake.lock": lock("f" * 40)}})
+        self.assertIn("acme/odd: flake.lock input dev-assets at fffffff, a "
+                      "commit that paolino/dev-assets does not have\n",
+                      self.listed(world))
+
+    def test_a_project_that_cannot_be_read_is_named_and_not_red(self):
+        world = self.projects({
+            "down": {"flake.lock": lock(OLD)},
+            "broken": {"flake.lock": b"{"},
+            "cut": {"flake.lock": lock(LATER)},
+            "stale": {"flake.lock": lock(OLD)},
+        })
+        world.cut_trees = {"cut"}
+        world.fail(r"/repos/acme/down/git/trees/", 500)
+        found = self.listed(world)
+        for name in ("down", "broken", "cut"):
+            self.assertIn("acme/%s: could not be read" % name, found)
+        self.assertIn("acme/stale: flake.lock input dev-assets at aaaaaaa",
+                      found)
+        self.assertEqual(world.writes(), [])
+
+    def test_no_history_means_no_list_and_not_red(self):
+        world = self.projects({"stale": {"flake.lock": lock(OLD)}})
+        world.fail(r"/repos/paolino/dev-assets/commits", 500)
+        self.assertIn("The list could not be made", self.listed(world))
+
+    def test_nothing_old(self):
+        self.assertIn("\nNone.\n", self.listed(self.projects({})))
+
+    def test_the_rest_is_as_before(self):
+        world = self.projects({"stale": {"flake.lock": lock(OLD)}},
+                              open_package=True)
+        self.listed(world, code=1)
+        self.assertEqual(len(world.issues), 1)
+        self.assertNotIn("Pins of", world.issues[0]["body"])
+        # the issue is written before the projects are read, so their reading
+        # cannot use up what is needed to write it
+        order = [(m, p) for m, p, _ in world.log]
+        written = order.index(("POST", "/repos/acme/tools/issues"))
+        self.assertLess(written, order.index(
+            ("GET", "/repos/acme/stale/git/trees/HEAD")))
+
+    def test_one_api_request_a_project_and_no_token_for_the_files(self):
+        world = self.projects({"stale": {
+            "flake.lock": lock(OLD),
+            ".github/workflows/a.yml": uses("linux-release@main"),
+            ".github/workflows/b.yml": uses("linux-release@main")}})
+        self.listed(world)
+        api = [p for _, p, _ in world.log
+               if p.startswith("/repos/acme/stale/")
+               and not p.endswith("/releases")]
+        self.assertEqual(api, ["/repos/acme/stale/git/trees/HEAD"])
+        raw = [auth for _, p, auth in world.log if p.startswith("/raw/")]
+        self.assertEqual(raw, [False] * 3)
+
+    def test_names_cannot_leave_the_block(self):
+        name = ".github/workflows/a```\n# b.yml"
+        world = self.projects({"odd": {name: uses("linux-release@main")}})
+        found = self.listed(world)
+        self.assertEqual(found.count("\n````\n"), 2, found)
+        self.assertNotIn("\n# b.yml", found)
+
+    def test_a_rehearsal_reads_no_project(self):
+        world = self.projects({"stale": {"flake.lock": lock(OLD)}})
+        code, report, out = self.scan(world, "--rehearse")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Pins of", report)
+        self.assertEqual([p for _, p, _ in world.log
+                          if "/git/trees/" in p], [])
 
 
 class TextFromPackagesIsData(Case):
