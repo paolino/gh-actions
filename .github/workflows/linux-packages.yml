@@ -140,6 +140,8 @@ jobs:
         with:
           name: paolino
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          # a pull request from a fork has no token: read the cache only
+          skipPush: ${{ secrets.CACHIX_AUTH_TOKEN == '' }}
       - if: steps.nix.outputs.present == 'no'
         uses: ./.dev-assets/setup-nix
         with:
