@@ -89,7 +89,7 @@ inputs:
     required: false
     default: ""
   make-latest:
-    description: "yes or no. no creates a new release with --latest=false; an existing release is not edited"
+    description: "yes or no. no creates a new release with --latest=false, an existing release is not edited, and the tap is left alone"
     required: false
     default: "yes"
   dev-release-title:
@@ -206,7 +206,7 @@ runs:
       run: bash "$ACTION_PATH/scripts/check-published-asset.sh"
 
     - name: Update homebrew tap
-      if: ${{ inputs.mode == 'release' && (inputs.publish == 'yes' || inputs.publish == 'true') }}
+      if: ${{ inputs.mode == 'release' && (inputs.publish == 'yes' || inputs.publish == 'true') && inputs.make-latest != 'no' }}
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -217,7 +217,7 @@ runs:
       run: bash "$ACTION_PATH/scripts/update-tap.sh"
 
     - name: Test brew install
-      if: ${{ inputs.mode == 'release' && (inputs.publish == 'yes' || inputs.publish == 'true') }}
+      if: ${{ inputs.mode == 'release' && (inputs.publish == 'yes' || inputs.publish == 'true') && inputs.make-latest != 'no' }}
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}

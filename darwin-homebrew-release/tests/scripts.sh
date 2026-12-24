@@ -122,4 +122,55 @@ passed=$(grep -c -F 'INPUT_MAKE_LATEST: ${{ inputs.make-latest }}' "$repo_root/d
   echo "make-latest reaches $passed of the two scripts of the action" >&2
   exit 1
 }
+# the tap: each step's own condition, worked out for the values of the inputs
+action="$repo_root/darwin-homebrew-release/action.yaml"
+condition() {
+  awk -v name="    - name: $1" '$0 == name { found = 1; next }
+    found && sub(/^      if: \$\{\{ /, "") { sub(/ \}\}$/, ""); print; exit }
+    found && /^    - / { exit }' "$action"
+}
+default_latest="$(awk '/^  make-latest:$/ { found = 1; next }
+  found && /^    default: / { gsub(/^    default: |"/, ""); print; exit }' "$action")"
+# runs STEP MODE PUBLISH MAKE_LATEST
+runs() {
+  local text
+  text="$(condition "$1")"
+  [ -n "$text" ] || {
+    echo "no condition found for the step: $1" >&2
+    exit 1
+  }
+  text="${text//inputs.mode/\'$2\'}"
+  text="${text//inputs.publish/\'$3\'}"
+  text="${text//inputs.make-latest/\'$4\'}"
+  case "$text" in *inputs.* | *github.*)
+    echo "$1: the condition reads something this test does not set: $text" >&2
+    exit 1
+    ;;
+  esac
+  eval "[[ $text ]]"
+}
+for step in "Update homebrew tap" "Test brew install"; do
+  for publish in yes true; do
+    runs "$step" release "$publish" "$default_latest" || {
+      echo "$step: does not run by default (publish $publish)" >&2
+      exit 1
+    }
+    runs "$step" release "$publish" yes || {
+      echo "$step: does not run with make-latest yes" >&2
+      exit 1
+    }
+    ! runs "$step" release "$publish" no || {
+      echo "$step: runs with make-latest no" >&2
+      exit 1
+    }
+  done
+  ! runs "$step" release no yes || {
+    echo "$step: runs without publishing" >&2
+    exit 1
+  }
+  ! runs "$step" dev-homebrew yes yes || {
+    echo "$step: runs in dev mode" >&2
+    exit 1
+  }
+done
 echo "darwin-homebrew-release scripts: OK"
