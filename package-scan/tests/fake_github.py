@@ -43,7 +43,8 @@ class World:
         self.log = []  # (method, path, had Authorization)
         self.ranges = []  # the Range of every download
         self.files = {}  # {name: {path: bytes}} of the default branch
-        self.cut_trees = set()  # repositories whose file list is cut short
+        self.cut_trees = set()  # repositories whose whole file list is cut
+        self.cut_folders = set()  # and whose lists of one folder are too
         # the history of the shared repository, oldest first, the newest
         # change of each part of its packaging and its tags
         self.history = ["1" * 40]
@@ -170,10 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             self.shared(parts[3:])
         elif self.command == "GET" and parts[0] == "repos" \
                 and parts[1] == world.owner and parts[3:5] == ["git", "trees"]:
-            found = world.files.get(parts[2], {})
-            self.reply(200, {"tree": [{"path": p, "type": "blob"}
-                                      for p in found],
-                             "truncated": parts[2] in world.cut_trees})
+            self.tree(parts[2], parts[5])
         elif path.startswith("/repos/%s/issues" % world.issue_repo):
             self.issue(parts, body)
         elif self.command == "GET" and parts[0] == "repos" \
@@ -188,6 +186,29 @@ class Handler(BaseHTTPRequestHandler):
                             range(len(world.repos[repo][index][1]))])
         else:
             self.reply(404, {"message": "Not Found"})
+
+    def tree(self, repo, sha):
+        """The whole list of files, or one folder; a folder's sha is its path
+        with ":" for "/"."""
+        world = self.world
+        found = world.files.get(repo, {})
+        if "recursive" in parse_qs(urlsplit(self.path).query):
+            cut = repo in world.cut_trees
+            entries = [{"path": p, "type": "blob"} for p in found]
+            if cut:
+                entries = entries[:0]
+        else:
+            cut = repo in world.cut_folders
+            folder = "" if sha == "HEAD" else sha.replace(":", "/") + "/"
+            entries = {}
+            for path in found:
+                if path.startswith(folder):
+                    name, slash, _ = path[len(folder):].partition("/")
+                    entries[name] = {
+                        "path": name, "type": "tree" if slash else "blob",
+                        "sha": (folder + name).replace("/", ":")}
+            entries = list(entries.values())
+        self.reply(200, {"tree": entries, "truncated": cut})
 
     def raw(self, repo, path):
         data = self.world.files.get(repo, {}).get(path)

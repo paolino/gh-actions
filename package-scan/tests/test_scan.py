@@ -997,6 +997,33 @@ class OutdatedPins(Case):
                       found)
         self.assertNotIn("acme/transitive", found)
 
+    def test_a_long_list_of_files_is_read_folder_by_folder(self):
+        ci = ".github/workflows/ci.yml"
+        world = self.projects({
+            "large": {"flake.lock": lock(OLD), "src/a/b": b"",
+                      ci: uses("linux-release@main")},
+            "plain": {"flake.lock": lock(OLD)},
+        })
+        world.cut_trees = {"large", "plain"}
+        found = self.listed(world)
+        self.assertIn("acme/large: flake.lock input dev-assets at aaaaaaa\n",
+                      found)
+        self.assertIn("acme/large: %s uses linux-release at main, a moving "
+                      "name\n" % ci, found)
+        self.assertIn("acme/plain: flake.lock input dev-assets at aaaaaaa\n",
+                      found)
+        self.assertNotIn("could not be read", found)
+
+    def test_another_flake_of_the_same_repository_is_not_listed(self):
+        docs = {"locked": {"type": "github", "owner": "paolino",
+                           "repo": "dev-assets", "rev": OLD, "dir": "mkdocs"}}
+        world = self.projects({
+            "docs": {"flake.lock": lock(
+                OLD, root={"mkdocs": "docs"}, nodes={"docs": docs}),
+                "flake.nix": b'm.url = "github:paolino/dev-assets?dir=mkdocs";'},
+        })
+        self.assertIn("\nNone.\n", self.listed(world))
+
     def test_an_unknown_commit_is_listed(self):
         world = self.projects({"odd": {"flake.lock": lock("f" * 40)}})
         self.assertIn("acme/odd: flake.lock input dev-assets at fffffff, a "
@@ -1010,7 +1037,7 @@ class OutdatedPins(Case):
             "cut": {"flake.lock": lock(LATER)},
             "stale": {"flake.lock": lock(OLD)},
         })
-        world.cut_trees = {"cut"}
+        world.cut_trees = world.cut_folders = {"cut"}
         world.fail(r"/repos/acme/down/git/trees/", 500)
         found = self.listed(world)
         for name in ("down", "broken", "cut"):
