@@ -7,6 +7,7 @@ here, with nothing taken from the scan itself.
 
 import gzip
 import io
+import lzma
 import os
 import pwd
 import re
@@ -263,6 +264,16 @@ class OpenPackageReported(Case):
         report = self.assert_clean(rpm(CLOSED_RPM), "made.rpm")
         self.assertIn("1 repositories, 1 releases, 1 packages", report)
 
+    def test_a_package_with_nothing_open_is_reported_too(self):
+        report = self.assert_clean(deb(CLOSED_DEB))
+        found = package(report, "made.deb")
+        # ./ ./opt/ ./opt/x/ a, b and the link
+        self.assertEqual((found["seen"], found["open"], found["paths"]),
+                         ("6 entries, the whole list", "0", []))
+        self.assertEqual((found["repository"], found["release"]),
+                         ("acme/tool", "v1"))
+        self.assertTrue(found["link"].endswith("/dl/tool/0/0"))
+
     def test_open_entries_of_a_deb(self):
         cases = [
             ("writable by others", [("opt/x/f", "file", 0o646, b"a")],
@@ -408,6 +419,11 @@ class OpenPackageReported(Case):
         self.assertEqual(downloads, [False])
         self.assertTrue(api and all(api))
 
+    def test_the_first_six_megabytes_are_asked_for(self):
+        world = self.world(Asset("made.deb", deb(OPEN_DEB)))
+        self.scan(world)
+        self.assertEqual(world.ranges, ["bytes=0-5999999"])
+
 
 class UnreadPackageFails(Case):
     def test_a_cut_small_deb(self):
@@ -426,10 +442,61 @@ class UnreadPackageFails(Case):
             with self.subTest(name):
                 self.assert_unread(crafted_deb(data, name))
 
+    def assert_keeps_the_issue(self, data):
+        """Unread, and an issue open for findings is not closed by it."""
+        world = self.world(Asset("made.deb", deb(OPEN_DEB)))
+        self.scan(world)
+        world.repos["tool"][0][1][:] = [Asset("made.deb", data)]
+        code, report, out = self.scan(world)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Unread packages: 1\n", report)
+        self.assertTrue(package(report, "made.deb")["unread"])
+        self.assertEqual(world.issues[0]["state"], "open")
+
+    def test_a_list_longer_than_the_published_file(self):
+        for compression in ("gzip", "xz", "zstd"):
+            whole = deb([("opt/a-first", "file", 0o644, b"a"),
+                         ("opt/z-big", "file", 0o644, os.urandom(7_000_000))],
+                        compression)
+            with self.subTest(compression, published="whole"):
+                self.assert_clean(whole)
+            # the fetch stops inside it, and the file ends right after
+            with self.subTest(compression, published="cut short"):
+                self.assert_keeps_the_issue(whole[:6_000_001])
+
+    def test_a_compressed_list_that_does_not_finish(self):
+        # more follows the end mark than is unpacked in one piece
+        raw = tar(FOLDERS + [("./opt/f", tarfile.REGTYPE, 0o644, b"a")])
+        raw += bytes(4_000_000)
+        zstd = subprocess.run(["zstd", "-q", "-c", "--check"], input=raw,
+                              capture_output=True, check=True).stdout
+        # name, data, the place of a byte of its check
+        for name, data, check in (
+                ("data.tar.gz", gzip.compress(raw), -6),
+                ("data.tar.xz", lzma.compress(raw), -11),
+                ("data.tar.zst", zstd, -2)):
+            with self.subTest(name, stream="whole"):
+                self.assert_clean(crafted_deb(data, name))
+            # the tar has ended before what is missing or wrong here
+            with self.subTest(name, stream="four bytes short"):
+                self.assert_keeps_the_issue(crafted_deb(data[:-4], name))
+            damaged = bytearray(data)
+            damaged[check] ^= 1
+            with self.subTest(name, stream="its check does not hold"):
+                self.assert_keeps_the_issue(crafted_deb(bytes(damaged), name))
+
+    def test_zeros_after_a_compressed_list_are_not_damage(self):
+        raw = tar(FOLDERS)
+        for name, data in (("data.tar.gz", gzip.compress(raw)),
+                           ("data.tar.xz", lzma.compress(raw))):
+            with self.subTest(name):
+                self.assert_clean(crafted_deb(data + bytes(8), name))
+
     def test_damaged_data(self):
         whole = bytearray(tar(FOLDERS + [("./opt/f", tarfile.REGTYPE, 0o644,
                                           b"a")]))
-        whole[512 + 100] ^= 0x55  # the header of the second entry
+        # one letter of the second name: only the header's sum can tell
+        whole[512 + 2] ^= 0x01
         with self.subTest("a header of the list"):
             self.assert_unread(crafted_deb(bytes(whole), "data.tar"))
         for compression in ("gzip", "xz", "zstd"):
@@ -743,6 +810,10 @@ class TextFromPackagesIsData(Case):
             found, outside = blocks(text)
             self.assertEqual(len(found), 1, text)
             self.assertEqual([line for line in outside if "EVIL" in line], [])
+            opening = re.search("(?m)^`{3,}$", text).group()
+            longest = max(map(len, re.findall("`+", "\n".join(found[0]))))
+            self.assertEqual(longest, len(fence))
+            self.assertGreater(len(opening), longest)
             self.assertIn("${{ github.token }}", "\n".join(found[0]))
             self.assertIn("${{ secrets.X }}", "\n".join(found[0]))
             self.assertIsNone(re.search(

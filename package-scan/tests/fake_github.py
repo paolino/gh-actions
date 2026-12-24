@@ -38,6 +38,7 @@ class World:
         self.inline_assets = 30
         self.failures = []  # [path regex, status, times left, method]
         self.log = []  # (method, path, had Authorization)
+        self.ranges = []  # the Range of every download
         self.lock = threading.Lock()
 
     def add_issue(self, body, user=BOT, state="open", title="kept",
@@ -146,6 +147,7 @@ class Handler(BaseHTTPRequestHandler):
         world = self.world
         parts = path.strip("/").split("/")
         if self.command == "GET" and parts[0] == "dl":
+            world.ranges.append(self.headers.get("Range"))
             self.download(world.repos[parts[1]][int(parts[2])][1][int(parts[3])])
         elif self.command == "GET" and path == "/users/%s/repos" % world.owner:
             self.paged([{"name": name, "private": False,
