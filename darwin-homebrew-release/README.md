@@ -20,7 +20,7 @@ network access, and a real macOS runner; they belong in CI.
 The caller must do the platform and repository setup before invoking this
 action:
 
-- Run on a macOS runner, normally `macos-14` for `aarch64-darwin`.
+- Run on a macOS runner, normally `macos-15` for `aarch64-darwin`.
 - Check out the target repository with enough history for tags and release
   scripts, usually `actions/checkout` with `fetch-depth: 0`.
 - Install Nix and configure any substituters/Cachix caches needed by the flake.
@@ -121,7 +121,7 @@ permissions:
 
 jobs:
   build-and-release:
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
       MODE: >-

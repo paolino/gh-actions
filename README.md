@@ -21,7 +21,7 @@ Every executable ships the full symmetric matrix:
 | --------------- | ------------------ | ------------------------------------------------------ |
 | linux x86_64    | `ubuntu-latest` or self-hosted `nixos` | AppImage · DEB · RPM (glibc) · musl static tarball |
 | linux aarch64   | `ubuntu-24.04-arm` (native, no QEMU)   | AppImage · DEB · RPM (glibc) · musl static tarball |
-| darwin aarch64  | `macos-14`         | relocatable tarball + generated Homebrew formula       |
+| darwin aarch64  | `macos-15`         | relocatable tarball + generated Homebrew formula       |
 
 Plus `<exe>-<version>-<system>.SHA256SUMS` per executable/system. Docker images
 are repo-specific and orthogonal to this matrix.
