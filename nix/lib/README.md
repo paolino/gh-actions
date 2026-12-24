@@ -3,7 +3,9 @@
 `paolino/dev-assets` exposes shared Nix helpers through its flake `lib` output:
 
 ```nix
-inputs.dev-assets.url = "github:paolino/dev-assets/v0.1.0";
+# a commit of main from 4f1bd82c535b1f4d74c61ee83bad064d2f851e30 on; the older tags make DEB and RPM
+# files that others than root can write
+inputs.dev-assets.url = "github:paolino/dev-assets/<commit>";
 ```
 
 Current exports:

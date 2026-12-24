@@ -2,15 +2,19 @@
 
 Shared release infrastructure for the executable repos: one source of truth for
 the artifact matrix, the Cachix wiring, and the per-repo recipe a new tool
-copies. Consumers pin a tagged release (current: **`v0.1.0`** — see
-[releases](https://github.com/paolino/dev-assets/releases)).
+copies. Consumers pin a commit of `main`, from
+`4f1bd82c535b1f4d74c61ee83bad064d2f851e30` on.
+
+**Do not use the tags `v0.0.1` and `v0.1.0` for DEB or RPM packages.** Both are
+older than the repair of that packaging, and their packages hold files that
+others than root can write.
 
 ```nix
-inputs.dev-assets.url = "github:paolino/dev-assets/v0.1.0";
+inputs.dev-assets.url = "github:paolino/dev-assets/<commit>";
 ```
 
 ```yaml
-- uses: paolino/dev-assets/setup-nix@v0.1.0
+- uses: paolino/dev-assets/setup-nix@<commit>
 ```
 
 ## Artifact matrix (the standard)
@@ -165,12 +169,12 @@ printf '[ A ] -> [ B ]\n' | nix run github:paolino/dev-assets#graph-easy
 
 ## Wiring recipe (new executable repo)
 
-1. **Flake inputs** — add `bundlers` and pin `dev-assets` to the tag:
+1. **Flake inputs** — add `bundlers` and pin `dev-assets` to a commit:
 
    ```nix
    bundlers.url = "github:NixOS/bundlers";
    bundlers.inputs.nixpkgs.follows = "nixpkgs";
-   dev-assets.url = "github:paolino/dev-assets/v0.1.0";
+   dev-assets.url = "github:paolino/dev-assets/<commit>";
    ```
 
 2. **Systems** — include `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`.
@@ -203,7 +207,7 @@ printf '[ A ] -> [ B ]\n' | nix run github:paolino/dev-assets#graph-easy
 
 6. **Release workflows** — for Linux, the file under
    [Releasing Linux packages](#releasing-linux-packages), pinned to a commit.
-   `darwin-release.yml` uses `darwin-homebrew-release`, pinned `@v0.1.0`.
+   `darwin-release.yml` uses `darwin-homebrew-release`, pinned to a commit.
 
 7. **CI gate** — copy the `aarch64-linux evaluates (GHC cached)` dry-run job
    onto `ubuntu-24.04-arm`.
