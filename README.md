@@ -131,6 +131,13 @@ printf '[ A ] -> [ B ]\n' | nix run github:paolino/dev-assets#graph-easy
 - [`lambdasistemi/cardano-ledger-rdf`](https://github.com/lambdasistemi/cardano-ledger-rdf) — 3 exes, no rocksdb (clean musl).
 - [`cardano-foundation/moog`](https://github.com/cardano-foundation/moog) — 3 exes on GitHub-hosted runners (no self-hosted nixos access).
 
+## Published packages
+
+Every week the **Published packages** workflow reads the DEB and RPM files
+published in the releases of `lambdasistemi` and fails when one holds a file or
+folder that somebody other than root can write. See
+[`package-scan/README.md`](./package-scan/README.md).
+
 ## Other directories
 
 `mkdocs/`, `asciinema/`, `static-preview/` are independent dev-shell / docs
