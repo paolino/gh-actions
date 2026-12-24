@@ -47,6 +47,18 @@ jobs:
       - name: Run build-dispatch.sh
         run: bash linux-release/tests/build-dispatch.sh
 
+  package-scan-test:
+    name: package-scan test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install rpmbuild
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends rpm zstd
+      - name: Run the scan on made-up packages and a made-up GitHub
+        run: bash package-scan/tests/scan.sh
+
   setup-nix-arm:
     name: setup-nix on arm64
     runs-on: ubuntu-24.04-arm
