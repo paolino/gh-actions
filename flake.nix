@@ -52,6 +52,9 @@
         };
         selfTestShort = oneCommand "tree" pkgs.tree { };
         selfTestPadded = oneCommand "bat" pkgs.bat { };
+        # the development variants of two of them: the version carries the commit,
+        # as a development build of a project does
+        devVersion = "2.12.1-${self.shortRev or "dirty"}";
         # a script has no version in its store name: its published DEB would be
         # 1.0, so this one carries the epoch such a package needs
         selfTestLong = oneCommand "hello-again" helloAgain { versionEpoch = 1; };
@@ -143,6 +146,24 @@
           touch "$out"
         '';
         packages.self-test-smoke = selfTestSmoke;
+        # what the shared release workflow builds and smokes in CI here
+        packages.self-test-dev = lib.mkLinuxArtifacts {
+          inherit pkgs system bundlers glibcArtifacts;
+          executableName = "hello";
+          version = "2.12.1";
+          artifactVersion = devVersion;
+          glibcPackage = pkgs.hello;
+          muslPackage = pkgs.pkgsStatic.hello;
+        };
+        packages.self-test-short-dev = oneCommand "tree" pkgs.tree {
+          artifactVersion = devVersion;
+        };
+        # one of the two has no musl tarball, so the smoke reads the packages
+        # both have; lib-self-test smokes the tarball
+        packages.linux-artifact-smoke = lib.mkLinuxArtifactSmoke {
+          inherit pkgs system;
+          artifacts = glibcArtifacts;
+        };
         packages.self-test-multi = selfTestMulti;
         packages.self-test-short = selfTestShort;
         packages.self-test-padded = selfTestPadded;

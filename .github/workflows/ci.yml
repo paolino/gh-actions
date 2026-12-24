@@ -35,9 +35,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      # actionlint 1.7.7 does not know the two fields of the job context by which a
+      # reusable workflow finds its own commit
       - uses: docker://rhysd/actionlint:1.7.7
         with:
-          args: -color
+          args: -color -ignore "property .workflow_(repository|sha). is not defined"
 
   linux-release-test:
     name: linux-release dispatch test
@@ -46,6 +48,16 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run build-dispatch.sh
         run: bash linux-release/tests/build-dispatch.sh
+      - name: When the shared workflow may publish, as a table of cases
+        run: bash linux-release/tests/decide.sh
+      - name: What the shared workflow accepts from a project
+        run: bash linux-release/tests/check-call.sh
+      - name: The record of the tested files
+        run: bash linux-release/tests/tested.sh
+      - name: Publishing, against a made-up GitHub
+        run: bash linux-release/tests/publish.sh
+      - name: The workflow as it is written
+        run: bash linux-release/tests/workflow-text.sh
 
   package-scan-test:
     name: package-scan test
@@ -161,6 +173,10 @@ jobs:
           for name in short padded long later; do
             nix build -L --out-link "$name" ".#self-test-$name"
           done
+      - name: An open DEB and an open RPM are refused, for that reason
+        run: >-
+          nix shell --inputs-from . nixpkgs#dpkg nixpkgs#rpm
+          --command bash linux-install-test/tests/open-packages.sh
       - name: The single-command packages
         uses: ./linux-install-test
         with:
@@ -246,3 +262,26 @@ jobs:
           earlier-name: hello-before
       - name: The refusal happened
         run: test "${{ steps.renamed.outcome }}" = failure
+
+  # The shared release workflow itself, on the self-test packages, publishing
+  # nothing. It needs the write permission only because a called workflow may
+  # not ask for more than its caller grants.
+  linux-packages:
+    name: shared release workflow
+    permissions:
+      contents: write
+    uses: ./.github/workflows/linux-packages.yml
+    with:
+      programs: |
+        [{"name": "hello", "release-output": "self-test", "dev-output": "self-test-dev",
+          "usage-grep": "Hello, world!", "dev-tag": "dev-linux-hello"},
+         {"name": "tree", "release-output": "self-test-short", "dev-output": "self-test-short-dev",
+          "usage-grep": "tree v", "smoke-args": "--version", "dev-tag": "dev-linux-tree"}]
+      systems: |
+        [{"system": "x86_64-linux", "runner": "ubuntu-latest"},
+         {"system": "aarch64-linux", "runner": "ubuntu-24.04-arm"}]
+      mode: dev-linux
+      publish: false
+      version-command: echo 2.12.1
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}

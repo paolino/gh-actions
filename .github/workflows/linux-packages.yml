@@ -1,0 +1,320 @@
+name: Linux packages
+
+# The release of a project's Linux packages: built, installed on machines without
+# Nix, and only then published. A project calls this workflow at a fixed commit
+# and has no publishing step of its own. See README.md for the file to copy.
+
+on:
+  workflow_call:
+    inputs:
+      programs:
+        description: >-
+          JSON list of the programs: name, release-output, dev-output,
+          usage-grep, and as needed commands, smoke-args, expect-files,
+          earlier-name, earlier-version, dev-tag
+        required: true
+        type: string
+      systems:
+        description: "JSON list of the systems, each with the runner that builds it"
+        required: false
+        type: string
+        default: '[{"system":"x86_64-linux","runner":"ubuntu-latest"}]'
+      mode:
+        description: "release or dev-linux"
+        required: false
+        type: string
+        default: release
+      tag:
+        description: "Release tag, in release mode"
+        required: false
+        type: string
+        default: ""
+      publish:
+        description: "Attach the tested files to a release. Never on a pull request"
+        required: false
+        type: boolean
+        default: false
+      version-command:
+        description: "Command that prints the version; TAG is set"
+        required: true
+        type: string
+      check-command:
+        description: "Command that validates the tag before a release build; TAG is set"
+        required: false
+        type: string
+        default: ""
+      notes-command:
+        description: "Command that prints the release notes; TAG is set"
+        required: false
+        type: string
+        default: ""
+      release-title:
+        description: "Title of a new release; default: repository name and tag"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check the call
+    runs-on: ubuntu-latest
+    outputs:
+      builds: ${{ steps.call.outputs.builds }}
+      publish: ${{ steps.call.outputs.publish }}
+      repository: ${{ steps.own.outputs.repository }}
+      commit: ${{ steps.own.outputs.commit }}
+    steps:
+      - name: The commit of this workflow is known
+        id: own
+        env:
+          REPOSITORY: ${{ job.workflow_repository }}
+          COMMIT: ${{ job.workflow_sha }}
+        run: |
+          if [ -z "$REPOSITORY" ] || [ -z "$COMMIT" ]; then
+            echo "the commit of this workflow is not known" >&2
+            exit 1
+          fi
+          printf 'repository=%s\ncommit=%s\n' "$REPOSITORY" "$COMMIT" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .dev-assets
+          persist-credentials: false
+      - name: Check the programs, the systems and the mode
+        id: call
+        env:
+          INPUT_PROGRAMS: ${{ inputs.programs }}
+          INPUT_SYSTEMS: ${{ inputs.systems }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_VERSION_COMMAND: ${{ inputs.version-command }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash .dev-assets/linux-release/workflow/check-call.sh
+
+  build:
+    name: Build ${{ matrix.name }} (${{ matrix.system }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.builds) }}
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.mode == 'release' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # from the outputs of the first job: a runner of a project's own may be too
+      # old to know the commit of the workflow it runs
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ needs.check.outputs.repository }}
+          ref: ${{ needs.check.outputs.commit }}
+          path: .dev-assets
+          persist-credentials: false
+      - name: Is Nix on the runner
+        id: nix
+        run: |
+          echo /.dev-assets/ >>.git/info/exclude
+          if command -v nix >/dev/null; then
+            echo present=yes >>"$GITHUB_OUTPUT"
+          else
+            echo present=no >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.nix.outputs.present == 'yes'
+        uses: cachix/cachix-action@v17
+        with:
+          name: paolino
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - if: steps.nix.outputs.present == 'no'
+        uses: ./.dev-assets/setup-nix
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Build the packages and run the project's smoke on them
+        id: linux
+        uses: ./.dev-assets/linux-release
+        with:
+          mode: ${{ inputs.mode }}
+          tag: ${{ inputs.tag }}
+          release-output: ${{ matrix.release-output }}
+          dev-output: ${{ matrix.dev-output }}
+          executable-name: ${{ matrix.name }}
+          commands: ${{ matrix.commands }}
+          smoke-args: ${{ matrix.smoke-args }}
+          usage-grep: ${{ matrix.usage-grep }}
+          release-version-command: ${{ inputs.version-command }}
+          release-check-command: ${{ inputs.check-command }}
+          upload-artifact: "false"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages-built-${{ matrix.name }}-${{ matrix.system }}
+          path: ${{ steps.linux.outputs.artifacts-dir }}/*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - name: Write the release notes
+        if: matrix.notes && inputs.mode == 'release'
+        env:
+          TAG: ${{ inputs.tag }}
+          NOTES_COMMAND: ${{ inputs.notes-command }}
+        run: |
+          if [ -n "$NOTES_COMMAND" ]; then
+            bash -euo pipefail -c "$NOTES_COMMAND" >"$RUNNER_TEMP/notes.md"
+          else
+            printf 'Release %s\n' "$TAG" >"$RUNNER_TEMP/notes.md"
+          fi
+      - if: matrix.notes && inputs.mode == 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  install:
+    name: Install ${{ matrix.name }} (${{ matrix.system }})
+    needs: [check, build]
+    runs-on: ${{ matrix.install-runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.builds) }}
+    steps:
+      # the install test of this workflow's own commit, never of a moving name
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .dev-assets
+          persist-credentials: false
+      # for the cases of the install test that start from an older package and
+      # from a machine that has Nix
+      - uses: ./.dev-assets/setup-nix
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          push: "false"
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-packages-built-${{ matrix.name }}-${{ matrix.system }}
+          path: artifacts
+      - name: Record the files about to be tested
+        id: tested
+        env:
+          NAME: ${{ matrix.name }}
+          COMMANDS: ${{ matrix.commands }}
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tested"
+          bash .dev-assets/linux-release/workflow/tested.sh record artifacts "$RUNNER_TEMP/tested/tested.sha256"
+          version=$(bash .dev-assets/linux-release/workflow/tested.sh version artifacts)
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Install the DEB and the RPM, run the AppImage
+        uses: ./.dev-assets/linux-install-test
+        with:
+          artifacts-dir: artifacts
+          artifact-version: ${{ steps.tested.outputs.version }}
+          executable-name: ${{ matrix.name }}
+          system-suffix: ${{ matrix.system }}
+          artifacts: deb,rpm,appimage
+          commands: ${{ matrix.commands }}
+          smoke-args: ${{ matrix.smoke-args }}
+          usage-grep: ${{ matrix.usage-grep }}
+          expect-files: ${{ matrix.expect-files }}
+          earlier-name: ${{ matrix.earlier-name }}
+          earlier-version: ${{ matrix.earlier-version || '1.0' }}
+      - name: The files are still the recorded ones
+        run: bash .dev-assets/linux-release/workflow/tested.sh verify artifacts "$RUNNER_TEMP/tested/tested.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages-tested-${{ matrix.name }}-${{ matrix.system }}
+          path: ${{ runner.temp }}/tested/tested.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  publish:
+    name: Publish
+    needs: [check, build, install]
+    # no status function here: GitHub also wants every job above to have succeeded
+    if: needs.check.outputs.publish == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # two runs for one tag wait for each other
+    concurrency:
+      group: linux-packages-${{ github.repository }}-${{ inputs.mode == 'release' && inputs.tag || 'development' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .dev-assets
+          persist-credentials: false
+      - name: Every job before this one succeeded
+        env:
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.mode }}
+          PUBLISH: ${{ inputs.publish }}
+          CHECK: ${{ needs.check.result }}
+          BUILD: ${{ needs.build.result }}
+          INSTALL: ${{ needs.install.result }}
+        run: |
+          answer=$(bash .dev-assets/linux-release/workflow/decide.sh publish \
+            "$EVENT" "$MODE" "$PUBLISH" "$CHECK" "$BUILD" "$INSTALL")
+          [ "$answer" = yes ]
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: linux-packages-*
+          path: files
+      - name: Attach the tested files and compare what GitHub shows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TITLE: ${{ inputs.release-title }}
+          BUILDS: ${{ needs.check.outputs.builds }}
+          FILES: files
+          NOTES: files/linux-packages-notes/notes.md
+        run: bash .dev-assets/linux-release/workflow/publish.sh
+
+  # the one name a project makes a required check
+  verdict:
+    name: Linux packages
+    needs: [check, build, install, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .dev-assets
+          persist-credentials: false
+      - name: Everything did what it had to
+        env:
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.mode }}
+          PUBLISH: ${{ inputs.publish }}
+          CHECK: ${{ needs.check.result }}
+          BUILD: ${{ needs.build.result }}
+          INSTALL: ${{ needs.install.result }}
+          PUBLISHED: ${{ needs.publish.result }}
+        run: |
+          bash .dev-assets/linux-release/workflow/decide.sh verdict \
+            "$EVENT" "$MODE" "$PUBLISH" "$CHECK" "$BUILD" "$INSTALL" "$PUBLISHED"
