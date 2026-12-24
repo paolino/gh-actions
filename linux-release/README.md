@@ -1,134 +1,70 @@
 # Linux release composite action
 
-Build Linux flake artifacts (AppImage / DEB / RPM + a static musl
-tarball), smoke-test them against the executable's no-args output,
-optionally publish a GitHub release, and re-smoke the published
-assets. Works for `x86_64-linux` and `aarch64-linux`.
+Build the Linux flake artifacts of one program (AppImage / DEB / RPM and a
+static musl tarball) and smoke-test them against the program's output. It works
+on `x86_64-linux` and `aarch64-linux`.
 
-Mirrors `darwin-homebrew-release/` for the Linux side. The two
-actions together cover both halves of a Cabal-owned release
-pipeline driven by Nix flake outputs.
+**It publishes nothing.** It used to create releases and upload to them; those
+steps, their inputs and their scripts are gone. A project that still calls it at
+an earlier commit keeps the earlier behaviour. To publish, call the shared
+workflow [`linux-packages.yml`](../.github/workflows/linux-packages.yml), which
+runs this action, installs the packages on machines without Nix and only then
+attaches them to a release; the file to copy is in the
+[top-level README](../README.md#releasing-linux-packages).
 
-## Architectures & artifact matrix
+## Artifacts
 
 | System | AppImage | DEB | RPM | musl tarball |
 |---|---|---|---|---|
 | `x86_64-linux` | ✓ | ✓ | ✓ | ✓ |
-| `aarch64-linux` | ✓ | — | — | ✓ |
+| `aarch64-linux` | ✓ | ✓ | ✓ | ✓ |
 
-Architecture is determined by the **runner** plus the per-system
-flake output — the action itself takes no `arch` input. For
-`aarch64-linux`, run the job on `runs-on: ubuntu-24.04-arm` and
-point `release-output` at the aarch64 package. The smoke harness
-(`dev-assets.lib.mkLinuxArtifactSmoke`) defaults its artifact set
-per system, so aarch64 automatically skips DEB/RPM.
+The architecture is that of the runner and of the flake output; the action takes
+no `arch` input. For `aarch64-linux`, run on `ubuntu-24.04-arm` and point
+`release-output` at the aarch64 package.
 
-Consumers build these artifacts with `dev-assets.lib.mkLinuxArtifacts`
-(glibc bundle via `NixOS/bundlers` + static musl tarball + a combined
-`SHA256SUMS`); see `nix/lib/`.
+Projects build these artifacts with `dev-assets.lib.mkLinuxArtifacts`; see
+[`nix/lib/`](../nix/lib/README.md).
 
-## Consumer contract
+## What the project's flake exposes
 
-The consumer's flake must expose:
-
-- A package output per release variant. The default naming the
-  action expects is `<exe>-linux-release-artifacts` and
-  `<exe>-linux-dev-release-artifacts`; pass them via
-  `release-output` / `dev-output`.
-- A smoke app named `linux-artifact-smoke` (override via
-  `smoke-app`; produced by `dev-assets.lib.mkLinuxArtifactSmoke`)
-  that accepts `--artifacts-dir`, `--artifact-version`,
-  `--executable-name`, `--usage-grep`, and optionally
-  `--artifacts a,b,c`. It extracts every artifact (AppImage / DEB /
-  RPM / musl) and requires `--usage-grep` to appear in the combined
-  stdout+stderr no-args output of the AppImage's and the tarball's program;
-  for the DEB and the RPM, whose programs run only installed, it checks
-  that the command leads to one in the package.
-- A version-emitting command (typically
-  `scripts/release/get-cabal-version`) supplied via
-  `release-version-command`. The action concatenates the git
-  short-SHA to it for `dev-linux` mode.
-
-## Worked example
-
-```yaml
-jobs:
-  linux-bundles:
-    name: Build Linux ${{ matrix.executable.name }} bundles
-    runs-on: nixos
-    strategy:
-      fail-fast: false
-      matrix:
-        executable:
-          - name: tx-diff
-            release-output: tx-diff-linux-release-artifacts
-            dev-output: tx-diff-linux-dev-release-artifacts
-            usage-grep: "[--blueprint FILE ...]"
-            dev-tag: dev-linux-tx-diff
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: cachix/cachix-action@v17
-        with:
-          name: paolino
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - uses: paolino/dev-assets/linux-release@main
-        with:
-          mode: >-
-            ${{
-              github.event_name == 'pull_request' && 'dev-linux'
-              || inputs.mode
-              || 'release'
-            }}
-          tag: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
-          publish: ${{ github.event_name == 'push' && 'yes' || inputs.publish || 'no' }}
-          release-output: ${{ matrix.executable.release-output }}
-          dev-output: ${{ matrix.executable.dev-output }}
-          executable-name: ${{ matrix.executable.name }}
-          usage-grep: ${{ matrix.executable.usage-grep }}
-          dev-tag: ${{ matrix.executable.dev-tag }}
-          release-version-command: scripts/release/get-cabal-version
-          release-check-command: 'scripts/release/check-version-consistency "$TAG"'
-          release-notes-command: 'scripts/release/extract-notes "$TAG"'
-          release-title: cardano-tx-tools ${{ github.ref_name }}
-          github-token: ${{ github.token }}
-```
+- A package output for releases and one for development builds, named by
+  `release-output` and `dev-output`.
+- A smoke app named `linux-artifact-smoke` (override with `smoke-app`), made by
+  `dev-assets.lib.mkLinuxArtifactSmoke`. It takes `--artifacts-dir`,
+  `--artifact-version`, `--executable-name`, `--usage-grep`, and as needed
+  `--commands` and `--smoke-args`. It runs the program of each AppImage and
+  tarball and requires `--usage-grep` in its output; for the DEB and the RPM,
+  whose programs run only installed, it checks that each command leads to a
+  program in the package. A project without a musl tarball passes `artifacts`
+  to `mkLinuxArtifactSmoke` to say so.
+- A command that prints the version (`release-version-command`). In `dev-linux`
+  mode the short commit is appended to it.
 
 ## Inputs
 
-See `action.yaml` for the canonical list. Required: `mode`,
-`release-output`, `dev-output`, `executable-name`, `usage-grep`,
-`dev-tag`, `release-version-command`.
+See `action.yaml`. Required: `mode`, `release-output`, `dev-output`,
+`executable-name`, `usage-grep`, `release-version-command`.
 
-For a product of several commands built with `mkLinuxArtifacts { commands = [ ... ]; }`,
-pass `commands: a,b,c` (one AppImage each, one DEB and RPM for all) and, when a
-command's no-argument run does more than print its usage, `smoke-args`
-(for example `--version`); both reach the smoke app and the dev-release re-smoke.
+For a product of several commands (`mkLinuxArtifacts { commands = [ ... ]; }`),
+pass `commands: a,b,c` and, when a command run without arguments does more than
+print its usage, `smoke-args` (for example `--version`).
 
 ## Steps
 
-1. Validate mode, build the chosen flake output, copy artifacts
-   to the workspace, and run the `linux-artifact-smoke` app.
-2. Upload artifacts as a workflow artifact (toggleable via
-   `upload-artifact`).
-3. On `release` mode with `publish=yes`: create / reuse the
-   GitHub release for `tag` and upload artifacts.
-4. On `dev-linux` mode with `workflow_dispatch`: force-update
-   `dev-tag` to HEAD, create / refresh the prerelease, upload
-   artifacts.
-5. On `dev-linux` mode with `workflow_dispatch`: download the
-   just-uploaded assets and re-smoke (catches release-asset
-   corruption).
+1. Validate the mode, build the flake output, run the smoke app, and copy the
+   files to `artifacts/` in the workspace.
+2. Upload them as a workflow artifact (`upload-artifact: "false"` leaves it out).
 
 ## Tests
 
-Run the dispatch integration test locally with:
-
 ```
-bash linux-release/tests/build-dispatch.sh
+bash linux-release/tests/build-dispatch.sh   # the build step, with a made-up nix
+bash linux-release/tests/decide.sh           # when the workflow may publish
+bash linux-release/tests/check-call.sh       # what the workflow accepts
+bash linux-release/tests/tested.sh           # the record of the tested files
+bash linux-release/tests/publish.sh          # publishing, against a made-up GitHub
+bash linux-release/tests/workflow-text.sh    # the workflow as it is written
 ```
 
-It PATH-shims `nix` to exercise `build.sh` across release,
-dev-linux, and input-validation paths without touching the
-real Nix store. CI runs the same script on every PR.
+`check-call.sh` and `publish.sh` need `jq`; `workflow-text.sh` needs `yq`.

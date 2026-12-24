@@ -40,17 +40,101 @@ first arm build (one-time), after which it's served from cache.
   Inputs: `cachix-auth-token` (omit on forks for read-only), `push` (default
   `true`; degrades to read-only when the token is absent).
 - **`linux-release`** — builds + smokes the Linux artifacts for one executable
-  on the current runner arch and, in `release` mode on a `v*` tag, uploads them
-  to the GitHub release. `mode: dev-linux` (PR/dispatch) builds + smokes without
-  publishing.
-- **`linux-release`** also takes `commands` and `smoke-args` for a product of
-  several commands (one AppImage each, one DEB and RPM with all of them).
+  on the current runner arch; it publishes nothing. It takes `commands` and
+  `smoke-args` for a product of several commands (one AppImage each, one DEB and
+  RPM with all of them). Releases go through the shared workflow below.
 - **`linux-install-test`** — installs the DEB on Ubuntu and the RPM on Fedora and
   runs each AppImage, on machines without Nix, and runs every command.
 - **`darwin-homebrew-release`** — builds the Darwin tarball + Homebrew formula
   and, on a tag, uploads to the release and updates the tap.
   With `upload-assets: no` it publishes the formula of a tarball the release
   already carries, after checking the published asset is that tarball.
+
+## Releasing Linux packages
+
+A project publishes its AppImage, DEB and RPM by calling one workflow of this
+repository, at a fixed commit, and has no publishing step of its own. The
+workflow builds each program on each system, installs the packages on GitHub's
+runners in containers without Nix, and publishes only if every build and every
+install succeeded. A package in which anybody but root can write a file or a
+folder is refused. Copy this as `.github/workflows/linux-release.yml`:
+
+```yaml
+name: Linux packages
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      mode: { type: choice, options: [release, dev-linux], default: release }
+      tag: { type: string, description: "Release tag, for example v1.2.3" }
+      publish: { type: boolean, default: false }
+
+jobs:
+  linux:
+    name: linux
+    # this job, and no other, grants contents: write
+    permissions:
+      contents: write
+    uses: paolino/dev-assets/.github/workflows/linux-packages.yml@<commit>
+    with:
+      programs: |
+        [{"name": "my-tool",
+          "release-output": "linux-release-artifacts",
+          "dev-output": "linux-dev-release-artifacts",
+          "usage-grep": "Usage:",
+          "dev-tag": "dev-linux"}]
+      systems: |
+        [{"system": "x86_64-linux", "runner": "ubuntu-latest"},
+         {"system": "aarch64-linux", "runner": "ubuntu-24.04-arm"}]
+      mode: ${{ github.event_name == 'pull_request' && 'dev-linux' || inputs.mode || 'release' }}
+      tag: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+      publish: ${{ github.event_name == 'push' || inputs.publish == true }}
+      version-command: scripts/release/version
+      check-command: 'scripts/release/check-version-consistency "$TAG"'
+      notes-command: 'scripts/release/extract-notes "$TAG"'
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+```
+
+The flake needs the two package outputs and the `linux-artifact-smoke` app
+([`linux-release/README.md`](./linux-release/README.md)).
+
+**Make `linux / Linux packages` the required check.** It runs after everything
+else and is red unless every job did what it had to. Do not filter the trigger
+by paths or put an `if:` on the job, or the check is missing or skipped.
+
+Each entry of `programs`:
+
+| key | meaning |
+|---|---|
+| `name` | the program; names the DEB, the RPM and the files |
+| `release-output`, `dev-output` | flake package of a release and of a development build |
+| `usage-grep` | text the program's output must contain |
+| `commands` | `a,b,c` for a product of several commands; default: `name` |
+| `smoke-args` | arguments each command runs with, for example `--version` |
+| `expect-files` | paths that must exist once installed, space-separated |
+| `earlier-name`, `earlier-version` | the package published before, which this one has to upgrade; default: `name`, `1.0` |
+| `dev-tag` | tag of the development release; starts with `dev-` |
+
+Other inputs: `systems` (default: `x86_64-linux` on `ubuntu-latest`),
+`release-title` (default: repository name and tag).
+
+When files are published:
+
+- never on a pull request, whatever the inputs say;
+- in `release` mode with `publish: true`, on a push or a start by hand, to the
+  release of `tag`, which is made if it is missing; if two releases carry the
+  tag, the run stops and says so;
+- in `dev-linux` mode with `publish: true`, on a start by hand, to the
+  prerelease of each `dev-tag`, which moves to the commit that was built.
+
+Each uploaded file's checksum on GitHub is compared with the tested one. A
+second run for the same tag waits for the first; a third cancels the one that is
+waiting. A release made by release-please in the same run works too: the job
+`needs:` the release job and takes `tag` and `publish` from its outputs.
 
 ## Nix library (`inputs.dev-assets.lib`)
 
@@ -117,10 +201,9 @@ printf '[ A ] -> [ B ]\n' | nix run github:paolino/dev-assets#graph-easy
 5. **Darwin/Homebrew** — `mkDarwinHomebrewBundle { inherit pkgs; } { … }` for
    `packages.aarch64-darwin.<exe>-release-artifacts` (see lib README).
 
-6. **`release.yml`** — `arch` matrix `{ x86_64 → ubuntu-latest|nixos, aarch64 →
-   ubuntu-24.04-arm }`; `linux-release` in `dev-linux` on `pull_request`,
-   `release` on `v*`. `darwin-release.yml` mirrors it with
-   `darwin-homebrew-release`. Pin every action `@v0.1.0`.
+6. **Release workflows** — for Linux, the file under
+   [Releasing Linux packages](#releasing-linux-packages), pinned to a commit.
+   `darwin-release.yml` uses `darwin-homebrew-release`, pinned `@v0.1.0`.
 
 7. **CI gate** — copy the `aarch64-linux evaluates (GHC cached)` dry-run job
    onto `ubuntu-24.04-arm`.

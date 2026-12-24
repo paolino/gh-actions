@@ -38,6 +38,11 @@ a DEB or an RPM, which only run installed. This action does.
 
 ## Use
 
+The shared release workflow
+([`linux-packages.yml`](../README.md#releasing-linux-packages)) runs this action
+on every package before publishing it. `tests/open-packages.sh` shows that a
+made-up DEB and RPM that anybody can write are refused, for that reason.
+
 The runner needs Docker (GitHub's hosted Ubuntu runners have it):
 
 ```yaml

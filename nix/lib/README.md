@@ -15,7 +15,8 @@ Current exports:
 - `lib.mkClosurePackages` — one DEB and one RPM of a package's closure with several commands on the path
 
 The composite action [`linux-install-test`](../../linux-install-test/README.md) installs those
-artifacts on Ubuntu and Fedora machines without Nix and runs every command.
+artifacts on Ubuntu and Fedora machines without Nix and runs every command. The shared workflow
+[`linux-packages.yml`](../../README.md#releasing-linux-packages) runs it before anything is published.
 - `lib.mkDarwinHomebrewBundle` — Darwin tarball + generated Homebrew formula
 
 The library is intentionally small. It provides deterministic artifact builders
