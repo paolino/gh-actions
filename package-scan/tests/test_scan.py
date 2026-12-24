@@ -327,6 +327,102 @@ class OpenPackageReported(Case):
         self.assert_open(crafted_deb(data), "made.deb",
                          "-rwxrwxrwx root:root ./opt/again")
 
+    # dpkg applies the mode of a hard link entry with chmod, which follows a
+    # symbolic link: the 0777 of such an entry lands on a real file or folder
+    WHY = (" (hard link to a symbolic link: installing applies this mode to "
+           "what it points at)")
+
+    def linked(self, *links, symlink="./opt/x/a-link"):
+        """A DEB of a file, a symbolic link to it and hard links:
+        (name, mode, the name it links to)."""
+        entries = FOLDERS + [
+            ("./opt/x/", tarfile.DIRTYPE, 0o755, None),
+            ("./opt/x/target", tarfile.REGTYPE, 0o644, b"a"),
+            (symlink, tarfile.SYMTYPE, 0o777, "target")]
+        entries += [(name, tarfile.LNKTYPE, mode, to)
+                    for name, mode, to in links]
+        return crafted_deb(gzip.compress(tar(entries)))
+
+    def test_a_hard_link_to_a_symbolic_link_says_why(self):
+        for label, to in (("as written", "./opt/x/a-link"),
+                          ("without the dot", "opt/x/a-link")):
+            with self.subTest(label):
+                self.assert_open(
+                    self.linked(("./opt/x/b", 0o777, to)), "made.deb",
+                    "-rwxrwxrwx root:root ./opt/x/b" + self.WHY)
+
+    def test_a_chain_of_hard_links_says_why(self):
+        self.assert_open(
+            self.linked(("./opt/x/b", 0o777, "./opt/x/a-link"),
+                        ("./opt/x/c", 0o777, "./opt/x/b")),
+            "made.deb",
+            "-rwxrwxrwx root:root ./opt/x/b" + self.WHY,
+            "-rwxrwxrwx root:root ./opt/x/c" + self.WHY)
+
+    def test_long_names_of_hard_links(self):
+        long = "./opt/x/" + "n" * 200
+        self.assert_open(
+            self.linked(("./opt/x/b", 0o777, long), symlink=long),
+            "made.deb", "-rwxrwxrwx root:root ./opt/x/b" + self.WHY)
+
+    def test_the_reason_is_kept_behind_a_long_path(self):
+        long = "./opt/x/" + "n" * 400
+        found = package(self.one(self.linked(
+            (long, 0o777, "./opt/x/a-link")))[1], "made.deb")
+        self.assertTrue(found["paths"][0].endswith("..." + self.WHY),
+                        found["paths"])
+
+    def test_a_hard_link_to_a_file_gives_no_reason(self):
+        self.assert_open(
+            self.linked(("./opt/x/b", 0o777, "./opt/x/target"),
+                        ("./opt/x/c", 0o777, "./opt/x/b")),
+            "made.deb", "-rwxrwxrwx root:root ./opt/x/b",
+            "-rwxrwxrwx root:root ./opt/x/c")
+        self.assert_clean(self.linked(("./opt/x/b", 0o644, "./opt/x/target")))
+
+    def test_hard_links_packed_by_dpkg_deb(self):
+        # the two files of one inode that dpkg-deb turns into a hard link entry
+        for label, first in (("to a symbolic link", ("link", 0, "f")),
+                             ("to a file", ("file", 0o644, b"a"))):
+            with self.subTest(label):
+                top = scratch()
+                tree = top / "tree"
+                (tree / "DEBIAN").mkdir(parents=True)
+                (tree / "DEBIAN" / "control").write_bytes(CONTROL)
+                for folder in (tree, tree / "DEBIAN"):
+                    os.chmod(folder, 0o755)
+                make_tree(tree, [("opt/f", "file", 0o644, b"a"),
+                                 ("opt/one",) + first])
+                os.link(tree / "opt/one", tree / "opt/two",
+                        follow_symlinks=False)
+                run_tool("dpkg-deb", "--root-owner-group", "--build",
+                         str(tree), str(top / "made.deb"))
+                data = (top / "made.deb").read_bytes()
+                if label == "to a file":
+                    self.assert_clean(data)
+                    continue
+                code, report, out, _ = self.one(data)
+                self.assertEqual(code, 1, out)
+                found = package(report, "made.deb")
+                self.assertEqual(found["open"], "1", found["paths"])
+                self.assertTrue(found["paths"][0].endswith(self.WHY),
+                                found["paths"])
+
+    def test_a_hard_link_to_a_name_not_seen_is_never_clean(self):
+        for label, to in (("nowhere", "./opt/x/absent"),
+                          ("outside", "./etc/passwd"),
+                          ("later", "./opt/x/c")):
+            with self.subTest(label):
+                links = [("./opt/x/b", 0o644, to)]
+                if label == "later":
+                    links.append(("./opt/x/c", 0o644, "./opt/x/target"))
+                self.assert_unread(self.linked(*links))
+        code, report, out, _ = self.one(
+            self.linked(("./opt/x/b", 0o777, "./opt/x/absent")))
+        self.assertEqual(code, 1, out)
+        self.assertIn("Open packages: 1\n", report)
+        self.assertIn("Unread packages: 1\n", report)
+
     def test_at_most_ten_paths(self):
         data = deb([("opt/f%02d" % n, "file", 0o666, b"a") for n in range(15)])
         code, report, out, _ = self.one(data)
