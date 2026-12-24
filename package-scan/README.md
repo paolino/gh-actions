@@ -14,6 +14,11 @@ whose name ends in `.deb` or `.rpm`. Of each file it fetches the first 6 MB.
 A file or folder is **open** when it is writable by others, writable by its
 group, or owned by a user that is not root. Symbolic links are not judged.
 
+A hard link is judged by its own mode, also when it is a hard link to a symbolic
+link: `dpkg` applies that mode to what the symbolic link points at, and the
+report says so. A hard link to a name that the list does not hold before it
+makes the package unread.
+
 ## What red means
 
 The run fails when:

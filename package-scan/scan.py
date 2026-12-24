@@ -52,6 +52,11 @@ SUMMARY_BYTES = 1_000_000
 
 WHOLE, BEGINNING = "the whole list", "only its beginning"
 
+# dpkg applies the mode and owner of a hard link entry to the name it makes,
+# and chmod follows a symbolic link
+THROUGH_A_LINK = (" (hard link to a symbolic link: installing applies this "
+                  "mode to what it points at)")
+
 SHARED = "paolino/dev-assets"
 # what makes the Linux packages; a `uses:` of one of these is judged even when
 # it names a branch
@@ -215,11 +220,11 @@ class Result:
     def __init__(self):
         self.seen = 0
         self.open_count = 0
-        self.open = []  # at most PATHS_SHOWN of them
+        self.open = []  # (line, why); at most PATHS_SHOWN of them
         self.whole = False
         self.unread = None
 
-    def entry(self, mode, user_id, user, group, path):
+    def entry(self, mode, user_id, user, group, path, why=""):
         self.seen += 1
         if stat.S_ISLNK(mode):
             return
@@ -232,8 +237,9 @@ class Result:
             owner = user or str(user_id)
             if user == "root" and user_id:
                 owner = "root(number %d)" % user_id
-            self.open.append("%s %s:%s %s"
-                             % (stat.filemode(mode), owner, group, path))
+            self.open.append(("%s %s:%s %s"
+                              % (stat.filemode(mode), owner, group, path),
+                              why))
 
 
 def text(raw):
@@ -282,13 +288,19 @@ TAR_KINDS = {
 }
 
 
+def member(name):
+    """A name of a tar, however its beginning is written."""
+    return re.sub(r"^(\./|/)+", "", name).rstrip("/")
+
+
 def read_tar(stream, result):
     """Every entry of a tar, as far as its end mark.
 
     Written out here because a damaged header has to be an error: the tarfile
     module takes one for the end of the archive.
     """
-    long_name = None
+    long_name = long_link = None
+    seen = {}  # name: whether it is, through hard links too, a symbolic link
     while True:
         header = stream.read(512)
         if header == bytes(512):
@@ -305,6 +317,8 @@ def read_tar(stream, result):
             value = stream.read(padded)[:size].split(b"\0")[0]
             if kind == b"L":
                 long_name = value
+            else:
+                long_link = value
             continue
         if kind not in TAR_KINDS:
             raise Broken("tar format not known: entry of type %s"
@@ -315,12 +329,23 @@ def read_tar(stream, result):
             prefix = header[345:500].split(b"\0")[0]
             if header[257:263] == b"ustar\0" and prefix:
                 name = prefix + b"/" + name
-        long_name = None
+        linked = long_link
+        if linked is None:
+            linked = header[157:257].split(b"\0")[0]
+        long_name = long_link = None
+        through = kind == b"2"
+        if kind == b"1":
+            through = seen.get(member(text(linked)))
+        seen[member(text(name))] = through
         mode = stat.S_IMODE(number(header[100:108])) | TAR_KINDS[kind]
         result.entry(mode, number(header[108:116]),
                      text(header[265:297].split(b"\0")[0]),
                      text(header[297:329].split(b"\0")[0])
-                     or str(number(header[116:124])), text(name))
+                     or str(number(header[116:124])), text(name),
+                     THROUGH_A_LINK if kind == b"1" and through else "")
+        if through is None:
+            raise Broken("damaged list of files: a hard link to a name that "
+                         "is not in the list before it")
         if kind in (b"\0", b"0"):  # only a file is followed by its content
             stream.skip(padded)
 
@@ -541,7 +566,7 @@ def block(package, result):
              "seen: %d entries, %s"
              % (result.seen, WHOLE if result.whole else BEGINNING),
              "open: %d" % result.open_count]
-    lines += ["  " + plain(line) for line in result.open]
+    lines += ["  " + plain(line) + why for line, why in result.open]
     if result.unread:
         lines.append("unread: " + plain(result.unread))
     return fenced("\n".join(lines))
