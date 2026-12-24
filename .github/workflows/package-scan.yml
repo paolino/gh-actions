@@ -1,0 +1,54 @@
+name: Published packages
+
+# Reads the DEB and RPM files published in the releases of lambdasistemi and
+# fails when one holds something that anybody but root can write.
+# See package-scan/README.md.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays, 05:23 UTC
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: >-
+          Write and close the issue for a made-up package, to see that it can
+          be written
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: published-packages
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install rpmbuild
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends rpm zstd
+      - name: Check the scan on made-up packages
+        run: bash package-scan/tests/scan.sh
+      - name: Scan the published packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSE: ${{ inputs.rehearse }}
+        run: |
+          options=(--issue-repo "$GITHUB_REPOSITORY" --summary "$GITHUB_STEP_SUMMARY")
+          if [ "$REHEARSE" = yes ]; then
+            options+=(--rehearse)
+          fi
+          python3 package-scan/scan.py "${options[@]}"
