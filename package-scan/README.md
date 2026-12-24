@@ -40,6 +40,20 @@ the open paths.
 - **Unread:** the report gives the reason. A download that failed once is read
   again by the next run; a broken file has to be published again.
 
+## Old pins
+
+After the packages, the report lists the public projects of the owner whose pin
+of `paolino/dev-assets` lacks the newest change of its Linux packaging
+(`nix/lib`, `linux-release`, `linux-install-test` and the shared workflow). The
+list is for information: it makes nothing red and opens no issue.
+
+It reads the default branch of each project: the flake's own inputs in
+`flake.lock` (in `flake.nix` when nothing is locked), and every
+`uses: paolino/dev-assets/...@` in its workflows. A tag counts as the commit it
+names. A moving name such as `main` is listed, as such, only for a flake input
+and for `linux-release`, `linux-install-test` and the shared workflow. A project
+that cannot be read is named in the list.
+
 ## How to run it
 
 Here, without writing anything to GitHub:
@@ -71,4 +85,6 @@ bash package-scan/tests/scan.sh
 - It reads the list of files in a package, not the scripts that run at
   installation.
 - Private repositories and draft releases are not read.
+- A pin written anywhere else, such as in a composite action or a
+  shell command, is not seen.
 - GitHub stops a schedule after 60 days without activity in the repository.

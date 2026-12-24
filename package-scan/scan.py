@@ -5,6 +5,9 @@ A package fails when it holds a file or folder that anybody but root can
 write. The files are judged as they are published: nothing here relies on how
 they were built. Needs the standard library and, for zstd, the zstd command.
 
+After that it lists, for information, the owner's projects whose pin of
+dev-assets is older than its Linux packaging.
+
 Without --issue-repo nothing is written anywhere but the report. The token is
 read from GH_TOKEN or GITHUB_TOKEN and sent to the GitHub API only.
 
@@ -49,6 +52,20 @@ SUMMARY_BYTES = 1_000_000
 
 WHOLE, BEGINNING = "the whole list", "only its beginning"
 
+SHARED = "paolino/dev-assets"
+# what makes the Linux packages; a `uses:` of one of these is judged even when
+# it names a branch
+PACKAGING = ("nix/lib", "linux-release", "linux-install-test",
+             ".github/workflows/linux-packages.yml")
+USES = re.compile(
+    r"""^[ \t]*(?:-[ \t]+)?uses:[ \t]*["']?%s(?:/([^@\s"'#]*))?@([^\s"'#]+)"""
+    % SHARED, re.IGNORECASE | re.MULTILINE)
+FLAKE_URL = re.compile(
+    r'^[^#\n]*\burl[ \t]*=[ \t]*"github:%s(?:/([^"?#]+))?(?:\?[^"#]*)?"'
+    % SHARED, re.IGNORECASE | re.MULTILINE)
+FILE_BYTES = 5_000_000
+PINS_BYTES = 40_000
+
 
 class Broken(Exception):
     """A package that cannot be read."""
@@ -83,6 +100,17 @@ class GitHub:
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.load(response), response.headers.get("Link", "")
 
+    def one(self, path):
+        """One answer that is not a list to page through."""
+        for attempt in range(1, ATTEMPTS + 1):
+            try:
+                return self.request("GET", self.api + path)[0]
+            except Exception as error:
+                final = getattr(error, "code", None) in (404, 409)
+                if final or attempt == ATTEMPTS:
+                    raise Failed("%s: %s" % (path, error)) from error
+                time.sleep(self.wait * attempt)
+
     def pages(self, path):
         """Every item of a list, every page of it."""
         url, items = self.api + path, []
@@ -105,13 +133,18 @@ class GitHub:
         return items
 
 
-def list_packages(github, owner):
-    """The repositories, releases and packages of an owner."""
+def public_repositories(github, owner):
     repos = [repo["name"] for repo in github.pages(
         "/users/%s/repos?type=owner&per_page=100" % urllib.parse.quote(owner))
         if not repo.get("private")]
     if not repos:
         raise Failed("no public repository of %s" % owner)
+    return repos
+
+
+def list_packages(github, owner):
+    """The repositories, releases and packages of an owner."""
+    repos = public_repositories(github, owner)
 
     def of_repo(name):
         base = "/repos/%s/%s/releases" % (
@@ -511,7 +544,11 @@ def block(package, result):
     lines += ["  " + plain(line) for line in result.open]
     if result.unread:
         lines.append("unread: " + plain(result.unread))
-    body = "\n".join(lines)
+    return fenced("\n".join(lines))
+
+
+def fenced(body):
+    """A code block that nothing inside it can end."""
     longest = max(map(len, re.findall("`+", body)), default=0)
     fence = "`" * max(3, longest + 1)
     return "%s\n%s\n%s\n" % (fence, body, fence)
@@ -549,6 +586,178 @@ def report(head, results, limit):
                     len(cut), sum(1 for r in cut if r.open_count),
                     sum(1 for r in cut if r.unread)))
     return out
+
+
+# Pins of the shared repository
+
+
+def raw_file(base, repo, path, wait):
+    """A file of the default branch, not counted against the API's limit and
+    asked for without the token."""
+    url = "%s/%s/HEAD/%s" % (
+        base.rstrip("/"), urllib.parse.quote(repo), urllib.parse.quote(path))
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "package-scan"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                data = response.read(FILE_BYTES + 1)
+            break
+        except Exception as error:
+            if attempt == ATTEMPTS:
+                raise Failed("%s: %s" % (path, error)) from error
+            time.sleep(wait * attempt)
+    if len(data) > FILE_BYTES:
+        raise Failed("%s is too large" % path)
+    return data.decode("utf-8", "replace")
+
+
+def is_shared(locked):
+    if locked.get("type") == "github":
+        name = "%s/%s" % (locked.get("owner"), locked.get("repo"))
+        return name.lower() == SHARED
+    return bool(re.search(r"github\.com[/:]%s(\.git)?/?$" % SHARED,
+                          locked.get("url", ""), re.IGNORECASE))
+
+
+def locked_inputs(content):
+    """(input, commit) for each input of the flake itself that is SHARED."""
+    lock = json.loads(content)
+    nodes, root = lock["nodes"], lock["root"]
+
+    def node_of(value):
+        # an input names its node, or follows a path of inputs from the root
+        if isinstance(value, str):
+            return value
+        node = root
+        for step in value:
+            node = node_of(nodes[node]["inputs"][step])
+        return node
+
+    found = []
+    for name, value in nodes[root].get("inputs", {}).items():
+        locked = nodes[node_of(value)].get("locked", {})
+        if is_shared(locked):
+            found.append((name, locked["rev"]))
+    return found
+
+
+def project_pins(github, raw_base, repo, wait):
+    """(where, ref, whether it is the packaging) for each pin of a project."""
+    try:
+        tree = github.one("/repos/%s/git/trees/HEAD?recursive=1"
+                          % urllib.parse.quote(repo))
+    except Failed as failed:
+        if getattr(failed.__cause__, "code", None) == 409:
+            return []  # an empty repository
+        raise
+    if tree["truncated"]:
+        raise Failed("its list of files is cut short")
+    files = [entry["path"] for entry in tree["tree"] if entry["type"] == "blob"]
+
+    def read(path):
+        return raw_file(raw_base, repo, path, wait)
+
+    pins = []
+    if "flake.lock" in files:
+        pins = [("flake.lock input " + name, rev, True)
+                for name, rev in locked_inputs(read("flake.lock"))]
+    if not pins and "flake.nix" in files:
+        pins = [("flake.nix input", ref or None, True)
+                for ref in FLAKE_URL.findall(read("flake.nix"))]
+    for path in files:
+        if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+            pins += [("%s uses %s" % (path, part or "the root"), ref,
+                      part in PACKAGING)
+                     for part, ref in USES.findall(read(path))]
+    return pins
+
+
+def outdated_pins(github, owner, raw_base, wait):
+    """The newest change of the packaging and a line for each pin without it."""
+    newest = {}
+    for path in PACKAGING:
+        commit = github.one("/repos/%s/commits?path=%s&per_page=1"
+                            % (SHARED, urllib.parse.quote(path)))[0]
+        newest[commit["sha"]] = commit["commit"]["committer"]["date"]
+    tags = {tag["name"]: tag["commit"]["sha"] for tag in
+            github.pages("/repos/%s/tags?per_page=100" % SHARED)}
+    judged = {}
+
+    def lacking(commit):
+        """None when the commit holds every newest change."""
+        if commit not in judged:
+            judged[commit] = None
+            for change in newest:
+                try:
+                    status = github.one("/repos/%s/compare/%s...%s?per_page=1"
+                                        % (SHARED, change, commit))["status"]
+                except Failed as failed:
+                    if getattr(failed.__cause__, "code", None) != 404:
+                        del judged[commit]
+                        raise
+                    judged[commit] = (", a commit that %s does not have"
+                                      % SHARED)
+                    break
+                if status not in ("ahead", "identical"):
+                    judged[commit] = ""
+                    break
+        return judged[commit]
+
+    def read(name):
+        repo = "%s/%s" % (owner, name)
+        try:
+            return repo, project_pins(github, raw_base, repo, wait), None
+        except Failed as failed:
+            return repo, [], str(failed)
+        except Exception as error:
+            return repo, [], type(error).__name__
+
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        projects = list(pool.map(read, public_repositories(github, owner)))
+    lines = []
+    for repo, pins, unread in projects:
+        if unread:
+            lines.append("%s: could not be read: %s" % (repo, unread))
+        for where, ref, packaging in pins:
+            if ref and re.fullmatch(r"[0-9a-fA-F]{40}", ref):
+                commit, shown = ref, ref[:7]
+            elif ref in tags:
+                commit = tags[ref]
+                shown = "%s (%s)" % (ref, commit[:7])
+            else:
+                if packaging:
+                    lines.append("%s: %s at %s, a moving name"
+                                 % (repo, where, ref or "the default branch"))
+                continue
+            why = lacking(commit)
+            if why is not None:
+                lines.append("%s: %s at %s%s" % (repo, where, shown, why))
+    sha, date = max(newest.items(), key=lambda item: item[1])
+    return "%s (%s)" % (sha[:7], date[:10]), list(dict.fromkeys(lines))
+
+
+def pins_section(github, owner, raw_base, wait):
+    """The list as Markdown. It informs and never changes the result."""
+    title = "\n## Pins of %s older than its Linux packaging\n\n" % SHARED
+    try:
+        newest, lines = outdated_pins(github, owner, raw_base, wait)
+    except Exception as error:
+        return title + "The list could not be made:\n\n%s" % fenced(
+            plain(str(error)))
+    title += ("Newest change of the packaging: %s. For information only: "
+              "nothing here makes the run red.\n\n" % newest)
+    if not lines:
+        return title + "None.\n"
+    shown, used = [], 0
+    for line in map(plain, lines):
+        used += len(line.encode()) + 1
+        if used > PINS_BYTES:
+            break
+        shown.append(line)
+    rest = len(lines) - len(shown)
+    return title + fenced("\n".join(shown)) + (
+        "\n%d more lines are not shown.\n" % rest if rest else "")
 
 
 # The issue
@@ -706,6 +915,12 @@ def main():
             publish("\n%s\n" % ("The issue could not be kept up to date; see "
                                 "the log of the run."))
             code = 1 if opened and not args.rehearse else 2
+    # last, so that reading the projects cannot use up what the issue needs
+    if not args.rehearse:
+        publish(pins_section(
+            github, args.owner,
+            os.environ.get("GITHUB_RAW_URL")
+            or "https://raw.githubusercontent.com", args.retry_wait))
     return code
 
 
